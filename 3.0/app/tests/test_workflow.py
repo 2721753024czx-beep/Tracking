@@ -15,10 +15,12 @@ import av
 import numpy as np
 from PIL import Image
 
+from tracking3.conditions import match
 from tracking3.engine import Encoder, Indexer, search
 from tracking3.media import absolute_start, read_frame
 from tracking3.server import make_handler, report
 from tracking3.store import Store, fingerprint
+from tracking3.timing import coordinate
 
 
 def video(path):
@@ -67,6 +69,67 @@ class Workflow(unittest.TestCase):
 
     def index(self, media):
         self.indexer.process(media['id'], 3, detector=lambda rgb: [([12,8,36,56],.9,1)])
+
+    def test_nvr_import_dry_run_atomic_registration_and_time_fallback(self):
+        verified = dict(mode='verified_first_frame', first_frame='2026-12-01T14:00:00+08:00',
+                        offset_s=-2, uncertainty_s=1.5, evidence='合成导出与已核验时钟对照')
+        (self.store.root / 'uploads/b.mp4').write_bytes((self.store.root / 'uploads/a.mp4').read_bytes())
+        clips = [dict(path=f'uploads/{letter}.mp4', camera_id=f'test-{letter}',
+                      sha256=fingerprint(self.store.root / f'uploads/{letter}.mp4'), time=timing)
+                 for letter, timing in [('a', verified), ('b', dict(mode='unknown', evidence='无校时记录'))]]
+        manifest = dict(schema='nvr-import-v1', clips=clips)
+        endpoint = '/api/nvr-import'
+        self.assertEqual([c['status'] for c in self.call(endpoint, manifest)['clips']], ['ready', 'ready'])
+        self.assertEqual(self.store.list('media'), [])
+
+        bad = dict(manifest, clips=[clips[0], dict(clips[1], sha256='0' * 64)])
+        with self.assertRaises(HTTPError) as error:
+            self.call(endpoint + '?apply=1', bad)
+        self.assertEqual(error.exception.code, 400)
+        self.assertIn('SHA256', json.load(error.exception)['error'])
+        self.assertEqual(self.store.list('media'), [])
+
+        result = self.call(endpoint + '?apply=1', manifest)
+        self.assertEqual([c['status'] for c in result['clips']], ['registered', 'registered'])
+        a, b = [self.store.get('media', c['media_id']) for c in result['clips']]
+        utc = absolute_start('2026-12-01T06:00:00Z')
+        self.assertEqual(coordinate(a, 1), (('absolute', 'UTC'), utc - 1))
+        self.assertEqual(coordinate(b, 1), (('file', b['id']), 1))
+        self.assertEqual(a['uncertainty'], 1.5)
+        self.assertIsNone(b['uncertainty'])
+        window = dict(time_filter='absolute', from_epoch=utc + 2, to_epoch=utc + 3)
+        self.assertEqual(match(window, a, dict(start=1, end=2)), 'outside')
+        self.assertEqual(match(window, a, dict(start=2, end=3)), 'included')
+        self.assertEqual(match(window, b, dict(start=1, end=2)), 'unknown')
+        self.index(a)
+        self.index(b)
+        task = self.call('/api/task', dict(entry='photo', path='uploads/target.png',
+                                          **{'from': '2026-12-01T14:01:00+08:00'}))
+        found = self.call('/api/search?task=' + task['id'])
+        self.assertEqual([(hit['media_id'], hit['query_time_status']) for hit in found], [(b['id'], 'unknown')])
+
+        retry = self.call(endpoint + '?apply=1', manifest)
+        self.assertEqual([c['status'] for c in retry['clips']], ['already_registered', 'already_registered'])
+        self.assertEqual([c['media_id'] for c in retry['clips']], [a['id'], b['id']])
+        with self.assertRaises(HTTPError) as error:
+            self.call(endpoint + '?apply=1', dict(manifest, clips=[
+                dict(clips[0], time=dict(verified, offset_s=1)), clips[1]]))
+        self.assertEqual(error.exception.code, 400)
+        self.assertEqual(self.store.get('media', a['id'])['offset'], -2)
+
+    def test_nvr_import_rejects_unverified_absolute_times(self):
+        path = 'uploads/a.mp4'
+        checked = dict(mode='verified_first_frame', first_frame='2026-12-01T14:00:00+08:00',
+                       uncertainty_s=1, evidence='合成时钟对照')
+        clip = dict(path=path, camera_id='test-a', sha256=fingerprint(self.store.root / path))
+        for timing in (dict(checked, first_frame='2026-12-01T14:00:00'),
+                       dict(checked, evidence=''), dict(checked, uncertainty_s=0),
+                       dict(checked, uncertainty_s=None), dict(checked, uncertainty_s=True),
+                       dict(checked, mode='unknown')):
+            with self.subTest(timing=timing), self.assertRaises(HTTPError) as error:
+                self.call('/api/nvr-import?apply=1', dict(schema='nvr-import-v1', clips=[dict(clip, time=timing)]))
+            self.assertEqual(error.exception.code, 400)
+        self.assertEqual(self.store.list('media'), [])
 
     def test_all_candidates_includes_isolated_detections_beyond_default_limit(self):
         media=self.import_media()

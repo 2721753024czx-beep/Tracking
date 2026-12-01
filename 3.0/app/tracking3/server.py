@@ -16,9 +16,10 @@ from PIL import Image
 
 from .connections import change as change_connection, source_review as task_connections, preview as connection_preview
 from .engine import Encoder, Indexer, search, timestamp
-from .media import absolute_start, crop, finite, probe, read_frame
-from .store import Store, fingerprint, uid
-from .timing import coordinate, fields as time_fields, latest, metadata as time_metadata, update as update_time, acknowledge as acknowledge_time
+from .media import absolute_start, crop, finite, read_frame
+from .media_import import nvr_manifest, single as import_media
+from .store import Store, uid
+from .timing import coordinate, fields as time_fields, latest, update as update_time, acknowledge as acknowledge_time
 
 from .topology import configuration as topology_config, update as update_topology, scope as search_scope, set_scope
 
@@ -434,20 +435,9 @@ def make_handler(store, encoder, indexer, capture=None, live=None):
                 elif parsed.path == '/api/calibration-bundle':
                     self.output(bundle_calibration(store, data['id']))
                 elif parsed.path == '/api/media':
-                    path = store.asset(data['path'])
-                    info = probe(path)
-                    fp = fingerprint(path)
-                    camera_id = str(data['camera_id']).strip()
-                    if not camera_id:
-                        raise ValueError('请输入摄像头编号')
-                    if any(m['fingerprint'] == fp and m['camera_id'] == camera_id for m in store.list('media')):
-                        raise ValueError('同摄像头已导入该素材，避免重复证据')
-                    profile = venue_camera(store, camera_id) or {}
-                    m = dict(id=uid(), path=data['path'], name=data['name'], camera_id=camera_id,
-                        location=data.get('location') or profile.get('area') or profile.get('label', ''),
-                        venue_camera=profile or None, fingerprint=fp, status='unprocessed',
-                        processed_until=-1, time_version=1, **time_metadata(data), **info)
-                    self.output(store.put('media', m))
+                    self.output(import_media(store, data))
+                elif parsed.path == '/api/nvr-import':
+                    self.output(nvr_manifest(store, data, apply=parse_qs(parsed.query).get('apply') == ['1']))
                 elif parsed.path == '/api/media-time':
                     if not indexer.lock.acquire(blocking=False):
                         raise ValueError('请先暂停并等待录像处理停止，再修订时间')
