@@ -1,4 +1,5 @@
 import hashlib
+import math
 import threading
 import time
 from pathlib import Path
@@ -11,6 +12,25 @@ from .store import fingerprint
 from .timing import fields as time_fields
 from .topology import scope, before_anchor
 from .conditions import match
+
+RELATIVE_SAMPLING = 'relative-v1'
+GRID_SAMPLING = 'fixed-grid-v1'
+SAMPLE_TOLERANCE = 1e-6
+
+
+def sampling_policy(media, requested):
+    saved = media.get('sampling_policy', RELATIVE_SAMPLING)
+    policy = saved if requested is None else requested
+    if policy not in (RELATIVE_SAMPLING, GRID_SAMPLING):
+        raise ValueError('未知采样策略')
+    if media.get('processed_until', -1) >= 0 and policy != saved:
+        raise ValueError('恢复时须保留采样策略。请在独立工作区重新索引以更换策略')
+    return policy
+
+
+def next_grid_time(second, fps):
+    # Advance past all grid slots already reached by this source frame.
+    return (math.floor((second + SAMPLE_TOLERANCE) * fps) + 1) / fps
 
 
 class Encoder:
@@ -62,16 +82,21 @@ class Indexer:
         self.stop = threading.Event()
         self.thread = None
 
-    def start(self, media_id, sample_fps=3):
+    def start(self, media_id, sample_fps=3, *, sample_schedule=None):
         if not self.lock.acquire(blocking=False):
             raise ValueError('当前正在处理另一份录像，请等待或暂停')
-        self.stop.clear()
-        self.thread = threading.Thread(target=self._run, args=(media_id, sample_fps), daemon=True)
-        self.thread.start()
-
-    def _run(self, media_id, sample_fps):
         try:
-            self.process(media_id, sample_fps)
+            policy = sampling_policy(self.store.get('media', media_id), sample_schedule)
+            self.stop.clear()
+            self.thread = threading.Thread(target=self._run, args=(media_id, sample_fps, policy), daemon=True)
+            self.thread.start()
+        except Exception:
+            self.lock.release()
+            raise
+
+    def _run(self, media_id, sample_fps, sample_schedule):
+        try:
+            self.process(media_id, sample_fps, sample_schedule=sample_schedule)
         except Exception as exc:
             media = self.store.get('media', media_id)
             media.update(status='failed', error=f'{type(exc).__name__}: {str(exc)[:500]}')
@@ -79,7 +104,7 @@ class Indexer:
         finally:
             self.lock.release()
 
-    def process(self, media_id, sample_fps=3, detector=None):
+    def process(self, media_id, sample_fps=3, detector=None, *, sample_schedule=None):
         import av
         media = self.store.get('media', media_id)
         if fingerprint(self.store.asset(media['path'])) != media['fingerprint']:
@@ -90,6 +115,9 @@ class Indexer:
             raise ValueError('编码器已改变，须另建素材版本，不能混合已有索引')
         if media.get('sample_fps') and media['sample_fps'] != sample_fps:
             raise ValueError('恢复时须使用相同采样帧率')
+        if not math.isfinite(sample_fps) or not 0 < sample_fps <= 30:
+            raise ValueError('采样率须大于0且不超过30')
+        policy = sampling_policy(media, sample_schedule)
         resume_after = media.get('processed_until', -1)
         run_no = media.get('run_no', 0) + 1
         if detector is None:
@@ -102,12 +130,14 @@ class Indexer:
             media['index_policy'] = detector.policy
 
         media.update(status='processing', run_no=run_no, error=None,
-                     sample_fps=sample_fps, encoder=self.encoder.version,
+                     sample_fps=sample_fps, sampling_policy=policy, encoder=self.encoder.version,
                      index_trace_version=1,
                      detector='yolov8n+bytetrack' if self.weights.is_file() else 'test-detector')
         self.store.put('media', media)
         seen = {}
         origin, next_sample, last_second = None, 0., 0.
+        if policy == GRID_SAMPLING and resume_after >= 0:
+            next_sample = next_grid_time(resume_after, sample_fps)
         with av.open(str(self.store.asset(media['path']))) as container:
             stream = container.streams.video[0]
             for frame_index, frame in enumerate(container.decode(stream)):
@@ -122,11 +152,12 @@ class Indexer:
                 if second < last_second - .001:
                     raise ValueError('录像时间戳倒退，请修复素材时间后重试')
                 last_second = second
-                if second <= resume_after + 1e-6:
+                if second <= resume_after + SAMPLE_TOLERANCE:
                     continue
-                if second + 1e-6 < next_sample:
+                if second + SAMPLE_TOLERANCE < next_sample:
                     continue
-                next_sample = second + 1 / sample_fps
+                next_sample = (next_grid_time(second, sample_fps) if policy == GRID_SAMPLING
+                               else second + 1 / sample_fps)
                 rgb = frame.to_ndarray(format='rgb24')
                 frame_observations = []
                 detections = []
@@ -168,6 +199,7 @@ class Indexer:
                     source_sha256=media['fingerprint'], frame_index=frame_index, frame_index_base=0,
                     raw_pts=frame.pts, time_base=str(frame.time_base), origin_pts_s=origin,
                     media_s=second, width=frame.width, height=frame.height, sample_fps=sample_fps,
+                    sampling_policy=policy,
                     encoder=self.encoder.version, detector=media['detector'], detections=detections)
                 if getattr(detector, 'sample', None) is not None:
                     trace['detector_sample'] = detector.sample

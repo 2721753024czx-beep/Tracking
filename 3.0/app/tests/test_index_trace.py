@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tracking3.engine import Encoder, Indexer, search
+from tracking3.engine import Encoder, GRID_SAMPLING, Indexer, RELATIVE_SAMPLING, search
 from tracking3.evaluation_export import export
 from tracking3.index_trace import snapshot
 from tracking3.store import Store, fingerprint
@@ -64,6 +64,33 @@ class IndexTrace(unittest.TestCase):
         first=next(o for o in self.store.list('observation') if o['start']==0)
         second=next(o for o in self.store.list('observation') if o['start']>0)
         self.assertNotEqual(first['id'],second['id'])
+
+    def test_fixed_grid_limits_rounding_drift_on_a_10fps_source(self):
+        self.indexer.process('m', 6, detector=lambda rgb: [], sample_schedule=GRID_SAMPLING)
+        frames = snapshot(self.store, {'m'})['frames']
+        self.assertEqual([r['frame_index'] for r in frames], [0, 2, 4, 5, 7, 9])
+        self.assertTrue(all(r['sampling_policy'] == GRID_SAMPLING for r in frames))
+
+    def test_fixed_grid_resume_preserves_phase_and_rejects_a_schedule_change(self):
+        calls = 0
+
+        def pause(rgb):
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                self.indexer.stop.set()
+            return []
+
+        self.indexer.process('m', 6, detector=pause, sample_schedule=GRID_SAMPLING)
+        self.indexer.stop.clear()
+        with self.assertRaisesRegex(ValueError, '保留采样策略'):
+            self.indexer.start('m', 6, sample_schedule=RELATIVE_SAMPLING)
+        self.assertEqual(self.store.get('media', 'm')['status'], 'paused')
+        self.assertFalse(self.indexer.lock.locked())
+        self.indexer.process('m', 6, detector=lambda rgb: [])
+        frames = snapshot(self.store, {'m'})['frames']
+        self.assertEqual([r['frame_index'] for r in frames], [0, 2, 4, 5, 7, 9])
+        self.assertEqual([r['run_no'] for r in frames], [1, 1, 1, 2, 2, 2])
 
     def test_batch_failure_does_not_commit_trajectory_without_sample_or_progress(self):
         original=self.store.batch;calls=0

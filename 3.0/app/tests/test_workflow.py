@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from unittest.mock import patch
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -491,6 +492,36 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.store.get('observation',old['id']),old)
         self.assertEqual(self.store.decisions(t['id'])[0]['status'],'confirmed')
         self.assertEqual(len(self.store.list('observation')),2)
+
+    def test_index_api_resumes_grid_and_rate_when_browser_omits_both(self):
+        media = self.import_media()
+        weights = Path(self.tmp.name) / 'weights.pt'
+        weights.touch()
+        self.indexer.weights = weights
+        indexer = self.indexer
+
+        class Detector:
+            policy = {'name': 'test'}
+            calls = 0
+
+            def __call__(self, rgb):
+                self.calls += 1
+                if self.calls == 3:
+                    indexer.stop.set()
+                return []
+
+        detector = Detector()
+        with patch('tracking3.detection.TrackedDetector', return_value=detector):
+            self.call('/api/index', {'media_id':media['id'], 'sample_fps':6,
+                                     'sampling_policy':'fixed-grid-v1'})
+            self.indexer.thread.join(timeout=5)
+            self.assertEqual(self.store.get('media', media['id'])['status'], 'paused')
+            self.call('/api/index', {'media_id':media['id']})
+            self.indexer.thread.join(timeout=5)
+        self.assertEqual(self.store.get('media', media['id'])['status'], 'complete')
+        frames = self.store.list('index_frame')
+        self.assertEqual(len(frames), 18)
+        self.assertTrue(all(f['sample_fps'] == 6 and f['sampling_policy'] == 'fixed-grid-v1' for f in frames))
 
     def test_validation_duplicate_paths_origin_time_and_ended_task(self):
         m=self.import_media()

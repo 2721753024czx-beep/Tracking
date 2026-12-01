@@ -458,11 +458,11 @@ def make_handler(store, encoder, indexer, capture=None, live=None):
                 elif parsed.path == '/api/time-reviewed':
                     self.output(public(acknowledge_time(store, data['task_id'], data['versions'])))
                 elif parsed.path == '/api/index':
-                    fps = finite(data.get('sample_fps', 3), '采样率', .1)
+                    media = store.get('media', data['media_id'])
+                    fps = finite(data.get('sample_fps', media.get('sample_fps') or 3), '采样率', .1)
                     if fps > 30:
                         raise ValueError('采样率不能超过30')
-                    store.get('media', data['media_id'])
-                    indexer.start(data['media_id'], fps)
+                    indexer.start(data['media_id'], fps, sample_schedule=data.get('sampling_policy'))
                     self.output({'started': True})
                 elif parsed.path == '/api/pause':
                     indexer.stop.set()
