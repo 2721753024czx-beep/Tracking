@@ -94,7 +94,7 @@ def allowed(path):
         '3.1/README.md', '3.1/run.sh', '3.1/server.py', '3.1/search.py', '3.1/vision.py',
         '3.1/static/index.html', '3.1/static/style.css', '3.1/static/app.js',
         '3.1/tests/test_search.py',
-        '监控数据集研究/README.md', '监控数据集研究/scenes.py', '监控数据集研究/workflow.py',
+        '数据集生成研究/README.md', '数据集生成研究/scenes.py', '数据集生成研究/workflow.py',
     }:
         return True
     if path == '3.0/工具/sync_github.py':

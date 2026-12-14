@@ -77,7 +77,7 @@
 !/3.1/tests/test_search.py
 
 # Fictional dataset tooling. Generated workspace assets remain local.
-!/监控数据集研究/
-!/监控数据集研究/README.md
-!/监控数据集研究/scenes.py
-!/监控数据集研究/workflow.py
+!/数据集生成研究/
+!/数据集生成研究/README.md
+!/数据集生成研究/scenes.py
+!/数据集生成研究/workflow.py

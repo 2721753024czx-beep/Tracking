@@ -19,13 +19,13 @@ python3 3.1/dataset/workflow.py chain plan
 在仓库根目录运行：
 
 ```sh
-python3 监控数据集研究/workflow.py chain chrome
+python3 数据集生成研究/workflow.py chain chrome
 ```
 
 将生成的 `local/Chrome-chain.md` 全文粘贴到 Codex 桌面应用的新会话。说明包含七步完整提示词、附件、下载路径和中止条件。Chrome 网页素材保存到 `local/downloads/chain/`。桌面会话交回素材清单后，按实际路径和生成时间登记。第一条示例登记参考图，后两条登记 A 路，B、C 路替换机位、路径与时间各执行一次。
 
 ```sh
-research="$PWD/监控数据集研究"
+research="$PWD/数据集生成研究"
 downloads="$research/local/downloads/chain"
 python3 "$research/workflow.py" chain collect a reference "$downloads/reference.png" --service ChatGPT --generated-at 2026-01-01T08:00:00+08:00
 python3 "$research/workflow.py" chain collect a frame "$downloads/a-frame.png" --service ChatGPT --generated-at 2026-01-01T08:01:00+08:00
