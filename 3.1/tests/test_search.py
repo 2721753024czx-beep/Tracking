@@ -1,6 +1,6 @@
 import unittest
 
-from search import edge, follow, timeline
+from search import edge, follow, merge_clips, timeline
 
 
 class SearchTests(unittest.TestCase):
@@ -19,6 +19,17 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(len(timeline(clips, {})['nodes'][0]['clips']), 3)
         self.assertTrue(edge([30, 30, 98, 75], 100, 100))
         self.assertFalse(edge([30, 30, 80, 75], 100, 100))
+
+    def test_short_same_camera_gap_merges_without_swallowing_parallel_candidate(self):
+        def clip(key, camera, start, end):
+            return dict(id=key, camera=camera, media=camera, start=start, end=end,
+                        seek=start, score=.8, samples=[])
+
+        merged = merge_clips([clip('a', '入口', 0, 1), clip('b', '入口', 3.25, 4.25),
+                              clip('c', '走廊', 4, 8), clip('d', '入口', 10, 12)])
+        self.assertEqual([(row['id'], row['start'], row['end']) for row in merged],
+                         [('a', 0, 4.25), ('c', 4, 8), ('d', 10, 12)])
+        self.assertEqual(len(timeline(merged, {})['nodes'][0]['clips']), 2)
 
     def test_last_follows_latest_remaining_appearance(self):
         clips = [dict(id='a', start=1, end=3), dict(id='b', start=8, end=12),

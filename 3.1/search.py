@@ -3,6 +3,22 @@
 from collections import deque
 
 
+def merge_clips(clips, gap=2.5):
+    merged = {}
+    for clip in sorted(clips, key=lambda item: item['start']):
+        chain = merged.setdefault((clip['camera'], clip['media']), [])
+        if chain and clip['start'] - chain[-1]['end'] <= gap:
+            current = chain[-1]
+            current['end'] = max(current['end'], clip['end'])
+            current['score'] = max(current['score'], clip['score'])
+            current['samples'] = current['samples'] + clip['samples']
+            current['boxes'] = current.get('boxes', []) + clip.get('boxes', [])
+            current['alerts'] = current.get('alerts', []) + clip.get('alerts', [])
+        else:
+            chain.append(dict(clip))
+    return sorted((clip for chain in merged.values() for clip in chain), key=lambda clip: clip['start'])
+
+
 def timeline(clips, reviews):
     accepted = sorted((clip for clip in clips if reviews.get(clip['id']) != 'excluded'),
                       key=lambda clip: (clip['start'], clip['id']))
@@ -40,6 +56,7 @@ def follow(cameras, seed, start, end, reference, scan, report):
                 continue
             neighbors = [key for key in cameras[camera]['neighbors'] if key in cameras]
             targets = '、'.join(cameras[key]['name'] for key in neighbors) or '无相邻摄像头'
+            clip['alerts'] = [dict(time=when, targets=[cameras[key]['name'] for key in neighbors])]
             report(f"由 {clip['name']} 边缘触发 → {targets}", when)
             for neighbor in neighbors:
                 queue.append((neighbor, when, gallery))

@@ -4,6 +4,7 @@ import json
 import math
 import threading
 import uuid
+from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,7 +12,7 @@ from urllib.parse import urlsplit
 import cv2
 import numpy as np
 
-from search import follow, timeline
+from search import follow, merge_clips, timeline
 from tracking3.server import make_handler
 from vision import Vision, record
 
@@ -43,7 +44,7 @@ def main():
             start, end = float(request['start']), float(request['end'])
             threshold = float(request['threshold'])
             seed = request['camera']
-            if not (0 <= start < end <= 86400 and 0 < threshold <= 1):
+            if not (0 <= start < end and end - start <= 86400 and 0 < threshold <= 1):
                 raise ValueError('检查时间范围与相似度')
             raw = base64.b64decode(request['image'].split(',', 1)[1], validate=True)
             frame = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
@@ -54,7 +55,8 @@ def main():
 
             def scan(key, at, until, gallery):
                 camera = setup[key]
-                offset = camera['offset']
+                legacy_origin = datetime.fromtimestamp(start).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+                offset = camera.get('recorded_at', legacy_origin + camera.get('offset', 0))
                 if key not in sources:
                     if camera.get('stream'):
                         media = uuid.uuid4().hex
@@ -75,8 +77,8 @@ def main():
                             clip[field] += offset
                     yield clip
 
-            job['clips'] = follow(setup, seed, start, end, ref, scan,
-                                  lambda text, at: job['logs'].append(dict(text=text, time=at)))
+            job['clips'] = merge_clips(follow(setup, seed, start, end, ref, scan,
+                                  lambda text, at: job['logs'].append(dict(text=text, time=at))))
             job['status'] = 'done'
         except Exception as error:
             job.update(status='error', error=str(error))
@@ -125,7 +127,7 @@ def main():
                     if path == '/api/cameras':
                         for key, camera in data.items():
                             uuid.UUID(key)
-                            if (not camera['name'].strip() or not math.isfinite(camera['offset'])
+                            if (not camera['name'].strip() or not math.isfinite(camera.get('recorded_at', camera.get('offset', 0)))
                                     or not 1 <= camera['duration'] <= 300):
                                 raise ValueError('请核对机位名称、时间偏移和采集时长')
                             for neighbor in camera['neighbors']:

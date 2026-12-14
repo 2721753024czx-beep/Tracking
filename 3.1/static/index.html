@@ -13,17 +13,17 @@
 <label>上传目标照片<input id="photo" type="file" accept="image/*"></label>
 <button id="box" type="button">在当前画面框选</button>
 <img id="reference" hidden alt="已选择的目标">
-<div class="pair"><label>开始秒<input id="start" type="number" value="0" min="0" step="any" required></label><label>结束秒<input id="end" type="number" min="0" value="60" step="any" required></label></div>
-<label>最低相似度<input id="threshold" type="number" min="0.01" max="1" step=".01" value=".65" required></label>
+<div class="pair"><label>查找开始<input id="start" type="datetime-local" step="1" required></label><label>查找结束<input id="end" type="datetime-local" step="1" required></label></div>
+<details><summary>高级设置</summary><label>最低相似度<input id="threshold" type="number" min="0.01" max="1" step=".01" value=".65" required></label></details>
 <button class="primary" type="submit">开始查找</button>
 </form></section>
-<section><h2 id="viewTitle">当前查看录像</h2><div id="player"><video id="video" controls playsinline></video><canvas id="selection" hidden></canvas></div><p id="alert" role="status"></p></section>
+<section><h2 id="viewTitle">当前查看录像</h2><div id="player"><video id="video" muted playsinline></video><div id="trackBox" hidden><span></span></div><div id="edgeNotice" hidden role="status"></div><canvas id="selection" hidden></canvas></div><div id="playerControls"><button id="toggle" type="button">播放录像</button><input id="scrub" type="range" aria-label="录像进度" min="0" max="1000" value="0"><span id="playerClock"></span></div></section>
 <section><h2>目标多角度特征</h2><p>从目标片段采样</p><div class="features" id="features"></div></section>
 </div>
 <div class="review"><section><h2>轨迹时间线</h2><p id="last">等待查找结果</p><div id="timeline"></div></section>
 <section><h2>节点详情</h2><div id="detail">选择时间线上的录像节点</div><h3>疑似目标排查</h3><div id="queue"></div></section></div>
-<div class="review"><section><h2>追踪片段列表</h2><div id="clips"></div></section><section><h2>轨迹时间线日志</h2><ol id="logs"></ol></section></div>
+<div class="review"><section><div class="section-title"><h2>追踪片段列表</h2><select id="clipFilter" aria-label="按摄像头筛选"></select></div><div id="clips"></div></section><section><h2>轨迹时间线日志</h2><ol id="logs"></ol></section></div>
 </div>
-<section id="manage" hidden><h2>摄像头管理与场景拓扑</h2><p>摄像头名称作为位置标记。为每个机位选择目标离开后可能抵达的机位。</p><div id="cameras"></div><div class="actions"><button id="add">添加摄像头</button><button class="primary" id="save">保存配置</button></div></section>
+<section id="manage" hidden><h2>摄像头管理与场景拓扑</h2><p>摄像头名称作为位置标记。为每个机位选择目标离开后可能抵达的机位。</p><div id="topologyMap"></div><div id="cameras"></div><div class="actions"><button id="add">添加摄像头</button><button class="primary" id="save">保存配置</button></div></section>
 </main>
 </body></html>

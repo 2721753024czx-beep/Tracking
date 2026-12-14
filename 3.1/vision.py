@@ -71,8 +71,10 @@ class Vision:
                     continue
                 score, active, coords, crop = max(candidates, key=lambda row: row[0])
                 if clip is None:
-                    clip = dict(start=at, end=at, media=media, edge=None, samples=[], score=score)
+                    clip = dict(start=at, end=at, media=media, edge=None, samples=[], boxes=[], score=score)
                 clip['end'] = at
+                clip['boxes'].append([at, coords[0]/width, coords[1]/height, coords[2]/width, coords[3]/height,
+                                      int(active) if active is not None else None])
                 near = edge(coords, width, height)
                 if near and previous is False and clip['edge'] is None:
                     clip['edge'] = at
