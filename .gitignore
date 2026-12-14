@@ -75,3 +75,9 @@
 !/3.1/static/app.js
 !/3.1/tests/
 !/3.1/tests/test_search.py
+
+# Fictional dataset tooling. Generated workspace assets remain local.
+!/3.1/dataset/
+!/3.1/dataset/README.md
+!/3.1/dataset/scenes.py
+!/3.1/dataset/workflow.py
