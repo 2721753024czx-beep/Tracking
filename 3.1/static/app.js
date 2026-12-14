@@ -244,29 +244,41 @@ function renderTopology() {
   target.replaceChildren()
   const entries = Object.entries(draft)
   if (!entries.length) return
-  const columns = Math.min(entries.length, 5)
-  const width = columns * 170 + 30
-  const height = Math.ceil(entries.length / columns) * 115 + 25
-  const diagram = svg('svg', {viewBox:`0 0 ${width} ${height}`, role:'img', 'aria-label':'摄像头有向邻接图'}, target)
-  const marker = svg('marker', {id:'direction', markerWidth:8, markerHeight:8, refX:7, refY:4, orient:'auto'}, svg('defs',{},diagram))
-  svg('path',{d:'M0 0 L8 4 L0 8 Z',fill:'#6745d4'},marker)
-  const points = Object.fromEntries(entries.map(([id], i) => [id, [90 + i%columns*170, 52 + Math.floor(i/columns)*115]]))
-  for(const [id,camera] of entries) for(const key of camera.neighbors) {
-    if (!points[key]) continue
-    const [x,y]=points[id], [u,v]=points[key]
-    const dx=u-x, dy=v-y, n=Math.hypot(dx,dy)
-    const start=[x+dx/n*22,y+dy/n*22], end=[u-dx/n*26,v-dy/n*26]
-    svg('path',{d:`M ${start.join(' ')} Q ${(x+u)/2+dy/n*27} ${(y+v)/2-dx/n*27} ${end.join(' ')}`,
-      fill:'none',stroke:'#6745d4','stroke-width':2,'marker-end':'url(#direction)'},diagram)
-  }
-  for(const [id,camera] of entries) {
-    const [x,y]=points[id]
-    svg('circle',{cx:x,cy:y,r:19,fill:'#ede7ff',stroke:'#7859e4'},diagram)
-    svg('path',{d:`M ${x-8} ${y-5} h 9 v 10 h -9 z M ${x+1} ${y} l 6 -4 v 8 z`,fill:'#6745d4'},diagram)
-    const caption = svg('text',{x,y:y+39,'text-anchor':'middle'},diagram)
-    caption.textContent = camera.name || '未命名摄像头'
+  const headings = make('div', null, target)
+  headings.className = 'topology-band topology-head'
+  make('strong', '起点摄像头', headings)
+  make('strong', '出向邻接', headings)
+  const diagram = make('div', null, target)
+  diagram.className = 'topology-bands'
+  diagram.setAttribute('role', 'group')
+  diagram.setAttribute('aria-label', '摄像头有向邻接图')
+  for (const [index, [id, camera]] of entries.entries()) {
+    const neighbors = [...new Set(camera.neighbors)].filter(key => key !== id && draft[key])
+    const band = make('div', null, diagram)
+    band.className = 'topology-band'
+    const source = make('strong', camera.name || '未命名摄像头', band)
+    source.className = 'topology-node topology-source'
+    if (!neighbors.length) {
+      make('span', '无出向邻接', band).className = 'topology-empty'
+      continue
+    }
+    const height = neighbors.length * 40
+    const connector = svg('svg', {viewBox: `0 0 100 ${height}`, height, preserveAspectRatio: 'none', 'aria-hidden': 'true'}, band)
+    const arrow = 'neighbor-arrow-' + index
+    const marker = svg('marker', {id: arrow, markerWidth: 7, markerHeight: 7, refX: 7, refY: 3.5,
+      orient: 'auto'}, svg('defs', {}, connector))
+    svg('path', {d: 'M0 0 L7 3.5 L0 7 Z', fill: '#6745d4'}, marker)
+    const targets = make('ul', null, band)
+    targets.className = 'topology-targets'
+    for (const [slot, key] of neighbors.entries()) {
+      const y = slot * 40 + 20
+      svg('path', {d: `M 0 ${height / 2} C 34 ${height / 2} 66 ${y} 97 ${y}`,
+        fill: 'none', stroke: '#6745d4', 'stroke-width': 2, 'marker-end': `url(#${arrow})`}, connector)
+      make('li', draft[key].name || '未命名摄像头', targets).className = 'topology-node'
+    }
   }
 }
+
 function openClip(clip, at = clip.start) {
   selected = clip.id
   const base = clip.start - clip.seek

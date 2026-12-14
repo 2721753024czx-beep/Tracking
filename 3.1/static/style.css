@@ -47,8 +47,18 @@ details summary{cursor:pointer;color:#60449f}
 .section-title h2{margin:0}
 .section-title select{width:auto}
 #topologyMap{background:#f8f5ff;border:1px solid var(--line);border-radius:10px;margin:12px 0;overflow:auto}
-#topologyMap svg{display:block;width:100%;min-width:310px;max-height:400px}
-#topologyMap text{font-size:13px;fill:#382759}
+.topology-bands{max-height:400px;overflow:auto}
+.topology-band{display:grid;grid-template-columns:minmax(0,1fr) 100px minmax(0,1fr);align-items:center;padding:8px 14px;max-width:720px;margin:auto}
+.topology-band+.topology-band{border-top:1px solid var(--line)}
+.topology-head{color:#594580;font-size:13px}
+.topology-head strong:last-child,.topology-empty{grid-column:3}
+.topology-band svg{display:block;width:100%;overflow:visible}
+.topology-node{display:block;padding:6px 10px;background:white;border:1px solid #d7c8fa;border-radius:8px;color:#402781;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topology-source{background:#ede7ff}
+.topology-targets{list-style:none;margin:0;padding:0;display:grid;grid-auto-rows:40px;align-items:center}
+.topology-targets li{margin:0}
+.topology-empty{color:#5e5875;font-size:13px}
+@media(max-width:460px){.topology-band{grid-template-columns:minmax(0,1fr) 60px minmax(0,1fr)}}
 .camera fieldset{margin:0;border:1px solid var(--line);border-radius:8px;min-width:0}
 .camera fieldset label{display:flex;flex-direction:row;align-items:center;margin:3px 0}
 .camera fieldset input{width:auto;accent-color:var(--purple)}
