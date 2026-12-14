@@ -1,33 +1,36 @@
-"""Fictional scene designs. Camera windows use seconds relative to the shared epoch."""
+"""Load camera topology and planned visibility from the design documents."""
 
-TARGET = "虚构成年男性，短黑发、蓝灰连帽衫、深灰直筒裤、米色双肩包、白底黑鞋"
-DECOY = "虚构成年男性，蓝灰连帽衫、深灰裤、黑色单肩包、红鞋，体型相近"
+from pathlib import Path
 
-# Camera ID, location, recording start, visible target (in, out, entry, exit), outgoing cameras.
-SCENES = {
-    "chain": ("住宅小区", [
-        ("a", "A区-大厅A01", 0, (1, 5, "左", "右"), ["b"]),
-        ("b", "A区-连廊A02", 4, (2, 5, "左", "右"), ["c"]),
-        ("c", "A区-出口A03", 8, (2, 6, "左", "右"), []),
-    ]),
-    "fork": ("室内商场，同一交汇区由两路同时看到", [
-        ("a", "一层-中庭M01", 0, (1, 5, "左", "右"), ["b", "c"]),
-        ("b", "一层-扶梯口M02", 4, (2, 6, "左", "右"), []),
-        ("c", "一层-扶梯对向M03", 4, (2, 7, "右", "左"), []),
-    ]),
-    "terminal": ("工业园", [
-        ("a", "北区-门厅P01", 0, (1, 5, "左", "右"), ["b"]),
-        ("b", "北区-车棚口P02", 4, (2, 6, "右", "左"), []),
-        ("c", "南区-通道P03", 4, None, []),
-    ]),
-    "lookalike": ("写字楼", [
-        ("a", "东楼-前台O01", 0, (1, 5, "左", "右"), ["b", "c"]),
-        ("b", "东楼-电梯厅O02", 4, (2, 5, "左", "右"), []),
-        ("c", "东楼-楼梯口O03", 4, None, []),
-    ]),
-    "gap": ("学校教工区，成年人经两机位间无监控通道", [
-        ("a", "教工区-门厅T01", 0, (1, 5, "左", "右"), ["b"]),
-        ("b", "教工区-西廊T02", 120, (2, 5, "右", "左"), ["c"]),
-        ("c", "教工区-出口T03", 124, (2, 6, "左", "右"), []),
-    ]),
-}
+DESIGNS = Path(__file__).resolve().parent / "场景"
+SCENES = tuple(sorted(path.stem for path in DESIGNS.glob("*.md")))
+
+
+def seconds(clock):
+    minute, second = map(int, clock.split(":"))
+    return minute * 60 + second
+
+
+def load(scene):
+    lines = (DESIGNS / f"{scene}.md").read_text(encoding="utf-8").splitlines()
+    location = next(line for line in lines if line.startswith("场所为")).split("。")[0][3:]
+    actors = next(line for line in lines if line.startswith("目标 T 为")).split("。")
+    target = actors[0].removeprefix("目标 T 为")
+    decoy = actors[1].removeprefix("干扰 D 为")
+    views = next(line for line in lines if line.startswith('机位视野')).removeprefix('机位视野。').rstrip('。').split('；')
+    cameras = []
+    for line in lines:
+        if not line.startswith(("| a |", "| b |", "| c |")):
+            continue
+        camera, name, start, identity, enter, leave, neighbors = (
+            item.strip() for item in line.strip("|").split("|")
+        )
+        start = seconds(start)
+        interval = None
+        if identity != "—":
+            begin, entry = enter.split()
+            end, exit_side = leave.split()
+            interval = seconds(begin) - start, seconds(end) - start, entry, exit_side
+        cameras.append((camera, name, start, identity, interval,
+                        [] if neighbors == "—" else neighbors.split(", ")))
+    return location, target, decoy, cameras, dict(zip(("a", "b", "c"), views, strict=True))

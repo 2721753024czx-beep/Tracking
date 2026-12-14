@@ -95,6 +95,16 @@ def allowed(path):
         '3.1/static/index.html', '3.1/static/style.css', '3.1/static/app.js',
         '3.1/tests/test_search.py',
         '数据集生成研究/README.md', '数据集生成研究/scenes.py', '数据集生成研究/workflow.py',
+        '数据集生成研究/场景/chain.md',
+        '数据集生成研究/场景/fork.md',
+        '数据集生成研究/场景/terminal.md',
+        '数据集生成研究/场景/lookalike.md',
+        '数据集生成研究/场景/gap.md',
+        '数据集生成研究/提示词/chain.md',
+        '数据集生成研究/提示词/fork.md',
+        '数据集生成研究/提示词/terminal.md',
+        '数据集生成研究/提示词/lookalike.md',
+        '数据集生成研究/提示词/gap.md',
     }:
         return True
     if path == '3.0/工具/sync_github.py':

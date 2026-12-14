@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from scenes import DECOY, SCENES, TARGET
+from scenes import SCENES, load
 
 ROOT = Path(__file__).resolve().parent / "local" / "runs"
 EPOCH = datetime(2026, 1, 1, 0, tzinfo=timezone.utc).timestamp()
@@ -22,13 +22,12 @@ def save(path, value):
 
 
 def design(scene):
-    location, cameras = SCENES[scene]
+    location, target, distractor, cameras, views = load(scene)
     entries = {}
     events = []
-    for camera, name, start, visible, neighbors in cameras:
-        decoy = scene == "lookalike" and camera == "c"
-        actor = TARGET if visible else DECOY if decoy else "空场"
-        interval = visible or ((2, 7, "左", "右") if decoy else None)
+    for camera, name, start, identity, interval, neighbors in cameras:
+        decoy = identity == "D"
+        actor = distractor if decoy else target if interval else "空场"
         motion = "全程无人"
         if interval:
             begin, end, entry, exit_side = interval
@@ -36,14 +35,14 @@ def design(scene):
             events.append(dict(camera=camera, identity="decoy" if decoy else "target",
                                start_s=start + begin, end_s=start + end,
                                entry=entry, exit=exit_side))
-        style = (f"{location}，机位{name}，16:9，固定高位斜俯拍安防摄像头，"
+        style = (f"{location}，机位{name}，{views[camera]}。16:9，固定高位斜俯拍安防摄像头，"
                  "保留完整通行区域和画面左右边界，普通照明，轻压缩，无运镜、无切镜、无真实标识。")
         entries[camera] = dict(name=name, start_s=start, neighbors=neighbors, prompts={
             "reference": f"生成虚构成年人物全身参考图，正面与背面并列，衣服颜色和包保持一致。{actor}。",
             "frame": style + "生成无人首帧。保持各机位画面独立，右上角留空给后期时钟。",
             "video": style + "以附件空场作为首帧。有人物参考时复用同一服装、体型、鞋和包。"
             + motion + "生成单段 8 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。",
-        }, reference="decoy" if decoy else "target" if visible else None)
+        }, reference="decoy" if decoy else "target" if interval else None)
     targets = [event for event in events if event["identity"] == "target"]
     return dict(scene=scene, location=location, epoch=EPOCH, cameras=entries,
                 seed="a", expected_branches=[["b", "c"]] if scene == "fork" else [],
@@ -51,38 +50,65 @@ def design(scene):
                 events=events, status="planned")
 
 
-def chrome_instructions(plan):
-    downloads = ROOT.parent / "downloads" / plan["scene"]
-    downloads.mkdir(parents=True, exist_ok=True)
-    instructions = [
-        "@Chrome 用现有登录的 https://chatgpt.com/ 生成图片，"
-        "用 https://gemini.google.com/ 生成视频。只操作 Chrome 网页，"
-        "用网页下载控件保存，禁止桌面截图控制。遇到登录、验证码、付费、升级或额度提示立即停止并告诉我。"
-        "以下按顺序逐项完成，检查每个产物已落盘后再继续。",
+def prompt_document(plan):
+    scene = plan["scene"]
+    folder = f"local/downloads/{scene}"
+    lines = [
+        f"# {scene} 手工生成提示词",
+        f"先看[场景设计](../场景/{scene}.md)。按下列顺序操作。"
+        f"在研究目录下建立 `{folder}/`，保存下载原件。"
+        "图片若实际为 JPEG 或 WebP，保留真实扩展名，后续上传实际文件。",
+        "在 https://chatgpt.com/ 生成图片，在 https://gemini.google.com/ 生成视频。"
+        "遇到登录、验证码、付费、升级或额度提示时停止。"
+        "记录每份合格素材的实际路径、服务和完成时间（ISO 8601，含时区）。",
     ]
     steps = []
-    reference = downloads / "reference.png"
-    steps.append(("ChatGPT", reference, [], plan["cameras"]["a"]["prompts"]["reference"]))
+    references = {"target": "reference.png", "decoy": "decoy.png"}
+    added = set()
+    for entry in plan["cameras"].values():
+        actor = entry["reference"]
+        if actor and actor not in added:
+            steps.append(("ChatGPT", references[actor], [], entry["prompts"]["reference"],
+                          "前后服装、包和鞋一致，人物为虚构成人。",
+                          "重做人物参考图。正背两视图必须是同一名虚构成年人，严格保留指定衣裤、背包和鞋。"))
+            added.add(actor)
     for camera, entry in plan["cameras"].items():
-        frame = downloads / f"{camera}-frame.png"
-        steps.append(("ChatGPT", frame, [], entry["prompts"]["frame"]))
+        steps.append(("ChatGPT", f"{camera}-frame.png", [], entry["prompts"]["frame"],
+                      "画面无人，机位方向、通道和左右边界清楚。",
+                      "重做无人首帧。按指定机位方向保留完整通行区与出入边界，清除人物和文字。"))
     for camera, entry in plan["cameras"].items():
-        frame = downloads / f"{camera}-frame.png"
-        steps.append(("Gemini", downloads / f"{camera}-video.mp4", [frame, reference],
-                      entry["prompts"]["video"]))
-    for number, (service, output, inputs, prompt) in enumerate(steps, 1):
-        attachments = "、".join(f"`{path}`" for path in inputs) or "无"
-        instructions.append(
-            f"{number}. **{service}**。附件 {attachments}。保存到 `{output}`。\n"
-            f"   提示词「{prompt}」"
+        attachments = [f"{camera}-frame.png"]
+        if entry["reference"]:
+            attachments.append(references[entry["reference"]])
+        steps.append(("Gemini", f"{camera}-video.mp4", attachments, entry["prompts"]["video"],
+                      "全片背景稳定，无切镜；按剧本核对空场或人物身份、入出画方向和触边时刻。",
+                      "从原附件重新生成。锁定首帧背景和镜头。逐一落实原提示词中的人数、"
+                      "衣着、入出画方向和秒数，保留触边时仍能看到人物的画面。"))
+    for number, (service, output, inputs, prompt, check, retry) in enumerate(steps, 1):
+        attachments = "、".join(f"`{folder}/{path}`" for path in inputs) or "无"
+        lines.append(
+            f"## {number}. {service} · {output}\n\n"
+            f"上传附件 {attachments}。下载到 `{folder}/{output}`。\n\n"
+            f"提示词「{prompt}」\n\n"
+            f"检查。{check}\n\n"
+            f"不合格时保留原件，重发该步原提示词并附加「{retry}」"
         )
-    instructions.append(
-        "最终逐项列出实际绝对路径、所用服务及素材完成时间（ISO 8601，含时区）。"
-        "若网站下载的图片是 JPEG 或 WebP，保留真实扩展名，后续上传该实际文件，清单也写实际路径。"
-        "遇到已存在文件，核对上次清单后续跑，保留原件。"
+    return "\n\n".join(lines) + "\n"
+
+
+def chrome_instructions(scene):
+    folder = ROOT.parent / "downloads" / scene
+    folder.mkdir(parents=True, exist_ok=True)
+    guide = (ROOT.parent.parent / "提示词" / f"{scene}.md").read_text(encoding="utf-8")
+    guide = guide.replace(f"local/downloads/{scene}", str(folder))
+    guide = guide.replace(f"先看[场景设计](../场景/{scene}.md)。", "")
+    intro = (
+        "@Chrome 只操作已登录的 Chrome 网页，通过网页控件下载。"
+        "禁止桌面截图控制。遇到登录、验证码、付费、升级或额度提示立即停止并告知用户。"
+        "已登记的合格素材跳过，保留已有文件。完成后输出实际绝对路径、服务和生成时间清单。\n\n"
     )
-    output = ROOT.parent / "Chrome-chain.md"
-    output.write_text("\n\n".join(instructions) + "\n", encoding="utf-8")
+    output = ROOT.parent / f"Chrome-{scene}.md"
+    output.write_text(intro + guide, encoding="utf-8")
     print(output)
 
 
@@ -92,6 +118,7 @@ def main():
     action = parser.add_subparsers(dest="action", required=True)
     action.add_parser("plan")
     action.add_parser("chrome")
+    action.add_parser("prompts")
     collect = action.add_parser("collect")
     collect.add_argument("camera", choices=("a", "b", "c"))
     collect.add_argument("kind", choices=("reference", "frame", "video"))
@@ -102,9 +129,10 @@ def main():
     args = parser.parse_args()
     plan = design(args.scene)
     if args.action == "chrome":
-        if args.scene != "chain":
-            parser.error("Chrome 执行说明仅支持 chain")
-        chrome_instructions(plan)
+        chrome_instructions(args.scene)
+        return
+    if args.action == "prompts":
+        print(prompt_document(plan), end="")
         return
     root = ROOT / args.scene
     root.mkdir(parents=True, exist_ok=True)
