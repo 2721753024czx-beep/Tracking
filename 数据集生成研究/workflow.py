@@ -11,6 +11,9 @@ from uuid import NAMESPACE_URL, uuid5
 
 from scenes import SCENES, load
 
+REALISM = "人物须像真实安防录像中的真人，体态和服装自然，避免卡通、摆拍和广告感。"
+SHARED_FEATURES = "地面纹理、扶梯、围栏和店铺布局"
+
 ROOT = Path(__file__).resolve().parent / "local" / "runs"
 EPOCH = datetime(2026, 1, 1, 0, tzinfo=timezone.utc).timestamp()
 
@@ -22,7 +25,7 @@ def save(path, value):
 
 
 def design(scene):
-    location, target, distractor, cameras, views = load(scene)
+    location, target, distractor, cameras, views, frame_sources = load(scene)
     entries = {}
     events = []
     for camera, name, start, identity, interval, neighbors in cameras:
@@ -37,11 +40,18 @@ def design(scene):
                                entry=entry, exit=exit_side))
         style = (f"{location}，机位{name}，{views[camera]}。16:9，固定高位斜俯拍安防摄像头，"
                  "保留完整通行区域和画面左右边界，普通照明，轻压缩，无运镜、无切镜、无真实标识。")
-        entries[camera] = dict(name=name, start_s=start, neighbors=neighbors, prompts={
-            "reference": f"生成虚构成年人物全身参考图，正面与背面并列，衣服颜色和包保持一致。{actor}。",
-            "frame": style + "生成无人首帧。保持各机位画面独立，右上角留空给后期时钟。",
+        frame_source = frame_sources.get(camera)
+        frame_prompt = "生成无人首帧，右上角留空给后期时钟。"
+        if frame_source:
+            frame_prompt += (f"上传的是 {frame_source.upper()} 机位的首帧。以它为同一地点的参考，"
+                             f"保持同一平台的{SHARED_FEATURES}，按本机位朝向重新构图，"
+                             "让遮挡和透视随视角自然改变，禁止镜像翻转或重新布置场地。")
+        entries[camera] = dict(name=name, start_s=start, neighbors=neighbors,
+                               frame_source=frame_source, prompts={
+            "reference": f"生成虚构成年人物全身参考图，正面与背面并列，衣服颜色和包保持一致。{actor}。" + REALISM,
+            "frame": style + frame_prompt,
             "video": style + "以附件空场作为首帧。有人物参考时复用同一服装、体型、鞋和包。"
-            + motion + "生成单段 8 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。",
+            + motion + (REALISM + "以自然步态行走，避免看向镜头。" if interval else "") + "生成单段 8 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。",
         }, reference="decoy" if decoy else "target" if interval else None)
     targets = [event for event in events if event["identity"] == "target"]
     return dict(scene=scene, location=location, epoch=EPOCH, cameras=entries,
@@ -73,15 +83,23 @@ def prompt_document(plan):
                           "重做人物参考图。正背两视图必须是同一名虚构成年人，严格保留指定衣裤、背包和鞋。"))
             added.add(actor)
     for camera, entry in plan["cameras"].items():
-        steps.append(("ChatGPT", f"{camera}-frame.png", [], entry["prompts"]["frame"],
-                      "画面无人，机位方向、通道和左右边界清楚。",
-                      "重做无人首帧。按指定机位方向保留完整通行区与出入边界，清除人物和文字。"))
+        source = entry["frame_source"]
+        attachments = [f"{source}-frame.png"] if source else []
+        check = "画面无人，机位方向、通道和左右边界清楚。"
+        retry = "重做无人首帧。按指定机位方向保留完整通行区与出入边界，清除人物和文字。"
+        if source:
+            check += f"对照 {source.upper()} 路核对{SHARED_FEATURES}及固定物的相对位置，确认视差和遮挡符合相对视角。"
+            retry += f"重新上传 {source.upper()} 路原参考图，锁定{SHARED_FEATURES}，仅改变观察位置与朝向。"
+        steps.append(("ChatGPT", f"{camera}-frame.png", attachments,
+                      entry["prompts"]["frame"], check, retry))
     for camera, entry in plan["cameras"].items():
         attachments = [f"{camera}-frame.png"]
         if entry["reference"]:
             attachments.append(references[entry["reference"]])
-        steps.append(("Gemini", f"{camera}-video.mp4", attachments, entry["prompts"]["video"],
-                      "全片背景稳定，无切镜；按剧本核对空场或人物身份、入出画方向和触边时刻。",
+        check = "全片背景稳定，无切镜；按剧本核对空场或人物身份、入出画方向和触边时刻。有人时核对真人观感与自然步态。"
+        if entry["frame_source"]:
+            check += f"对照共视机位，确认{SHARED_FEATURES}在同一平台上且全片稳定。"
+        steps.append(("Gemini", f"{camera}-video.mp4", attachments, entry["prompts"]["video"], check,
                       "从原附件重新生成。锁定首帧背景和镜头。逐一落实原提示词中的人数、"
                       "衣着、入出画方向和秒数，保留触边时仍能看到人物的画面。"))
     for number, (service, output, inputs, prompt, check, retry) in enumerate(steps, 1):

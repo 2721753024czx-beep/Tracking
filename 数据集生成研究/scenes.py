@@ -18,6 +18,10 @@ def load(scene):
     target = actors[0].removeprefix("目标 T 为")
     decoy = actors[1].removeprefix("干扰 D 为")
     views = next(line for line in lines if line.startswith('机位视野')).removeprefix('机位视野。').rstrip('。').split('；')
+    frame_sources = dict(
+        tuple(part.strip() for part in line.removeprefix("共视首帧依赖。").split("←"))
+        for line in lines if line.startswith("共视首帧依赖。")
+    )
     cameras = []
     for line in lines:
         if not line.startswith(("| a |", "| b |", "| c |")):
@@ -33,4 +37,5 @@ def load(scene):
             interval = seconds(begin) - start, seconds(end) - start, entry, exit_side
         cameras.append((camera, name, start, identity, interval,
                         [] if neighbors == "—" else neighbors.split(", ")))
-    return location, target, decoy, cameras, dict(zip(("a", "b", "c"), views, strict=True))
+    view_by_camera = dict(zip(("a", "b", "c"), views, strict=True))
+    return location, target, decoy, cameras, view_by_camera, frame_sources
