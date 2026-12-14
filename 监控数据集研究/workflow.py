@@ -11,7 +11,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from scenes import DECOY, SCENES, TARGET
 
-ROOT = Path(__file__).resolve().parents[1] / "workspace" / "generated"
+ROOT = Path(__file__).resolve().parent / "local" / "runs"
 EPOCH = datetime(2026, 1, 1, 0, tzinfo=timezone.utc).timestamp()
 
 
@@ -51,11 +51,47 @@ def design(scene):
                 events=events, status="planned")
 
 
+def chrome_instructions(plan):
+    downloads = ROOT.parent / "downloads" / plan["scene"]
+    downloads.mkdir(parents=True, exist_ok=True)
+    instructions = [
+        "@Chrome 用现有登录的 https://chatgpt.com/ 生成图片，"
+        "用 https://gemini.google.com/ 生成视频。只操作 Chrome 网页，"
+        "用网页下载控件保存，禁止桌面截图控制。遇到登录、验证码、付费、升级或额度提示立即停止并告诉我。"
+        "以下按顺序逐项完成，检查每个产物已落盘后再继续。",
+    ]
+    steps = []
+    reference = downloads / "reference.png"
+    steps.append(("ChatGPT", reference, [], plan["cameras"]["a"]["prompts"]["reference"]))
+    for camera, entry in plan["cameras"].items():
+        frame = downloads / f"{camera}-frame.png"
+        steps.append(("ChatGPT", frame, [], entry["prompts"]["frame"]))
+    for camera, entry in plan["cameras"].items():
+        frame = downloads / f"{camera}-frame.png"
+        steps.append(("Gemini", downloads / f"{camera}-video.mp4", [frame, reference],
+                      entry["prompts"]["video"]))
+    for number, (service, output, inputs, prompt) in enumerate(steps, 1):
+        attachments = "、".join(f"`{path}`" for path in inputs) or "无"
+        instructions.append(
+            f"{number}. **{service}**。附件 {attachments}。保存到 `{output}`。\n"
+            f"   提示词「{prompt}」"
+        )
+    instructions.append(
+        "最终逐项列出实际绝对路径、所用服务及素材完成时间（ISO 8601，含时区）。"
+        "若网站下载的图片是 JPEG 或 WebP，保留真实扩展名，后续上传该实际文件，清单也写实际路径。"
+        "遇到已存在文件，核对上次清单后续跑，保留原件。"
+    )
+    output = ROOT.parent / "Chrome-chain.md"
+    output.write_text("\n\n".join(instructions) + "\n", encoding="utf-8")
+    print(output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scene", choices=SCENES)
     action = parser.add_subparsers(dest="action", required=True)
     action.add_parser("plan")
+    action.add_parser("chrome")
     collect = action.add_parser("collect")
     collect.add_argument("camera", choices=("a", "b", "c"))
     collect.add_argument("kind", choices=("reference", "frame", "video"))
@@ -65,6 +101,11 @@ def main():
     action.add_parser("pack")
     args = parser.parse_args()
     plan = design(args.scene)
+    if args.action == "chrome":
+        if args.scene != "chain":
+            parser.error("Chrome 执行说明仅支持 chain")
+        chrome_instructions(plan)
+        return
     root = ROOT / args.scene
     root.mkdir(parents=True, exist_ok=True)
     manifest_path = root / "manifest.json"
