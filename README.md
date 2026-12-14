@@ -130,3 +130,7 @@ GitHub Actions 运行公开文件审计、Python 语法检查、同步工具与�
 ## 许可证
 
 项目代码采用 **AGPL-3.0-or-later**，见 [LICENSE](LICENSE)。随附的 OSNet 架构代码保留作者的 [MIT 许可声明](3.0/app/tracking3/vendor/OSNET-LICENSE.txt)，上游为 [deep-person-reid](https://github.com/KaiyangZhou/deep-person-reid)。模型权重与数据集各自的许可和使用条件需单独遵循。
+
+## Tracking 3.1 查找工作台
+
+3.1 提供独立的录像查找工作台、摄像头配置、边缘触发邻路检索和人工分支审核。安装 3.0 的 Python 环境与权重后，从仓库根目录运行 `sh 3.1/run.sh --detector /path/to/yolov8n.pt`，打开 http://127.0.0.1:8731。[使用方法与能力边界](3.1/README.md)

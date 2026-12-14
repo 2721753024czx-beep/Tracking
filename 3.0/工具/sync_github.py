@@ -90,6 +90,12 @@ def allowed(path):
         return False
     if path in ROOT_FILES or path == '.github/workflows/ci.yml':
         return True
+    if path in {
+        '3.1/README.md', '3.1/run.sh', '3.1/server.py', '3.1/search.py', '3.1/vision.py',
+        '3.1/static/index.html', '3.1/static/style.css', '3.1/static/app.js',
+        '3.1/tests/test_search.py',
+    }:
+        return True
     if path == '3.0/工具/sync_github.py':
         return True
     if parts[:3] == ('3.0', '文档', '开源'):
