@@ -51,7 +51,7 @@ def design(scene):
             "reference": f"生成虚构成年人物全身参考图，正面与背面并列，衣服颜色和包保持一致。{actor}。" + REALISM,
             "frame": style + frame_prompt,
             "video": style + "以附件空场作为首帧。有人物参考时复用同一服装、体型、鞋和包。"
-            + motion + (REALISM + "以自然步态行走，避免看向镜头。" if interval else "") + "生成单段 8 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。",
+            + motion + (REALISM + "以自然步态行走，避免看向镜头。" if interval else "") + "生成单段 10 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。",
         }, reference="decoy" if decoy else "target" if interval else None)
     targets = [event for event in events if event["identity"] == "target"]
     return dict(scene=scene, location=location, epoch=EPOCH, cameras=entries,
@@ -224,9 +224,15 @@ def main():
                 raise ValueError(f"空录像 {media}")
             subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(media),
                             "-map", "0:v:0", "-f", "null", "-"], check=True)
+            probed = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(media)],
+                text=True,
+            ).strip()
+            duration = round(float(probed), 2) if probed else 10
             key = ids[camera]
             config[key] = dict(name=entry["name"], recorded_at=EPOCH + entry["start_s"],
-                               duration=8, media=key, neighbors=[ids[n] for n in entry["neighbors"]])
+                               duration=duration, media=key, neighbors=[ids[n] for n in entry["neighbors"]])
         workspace = root / "tracking"
         workspace.mkdir(exist_ok=True)
         for camera, key in ids.items():
