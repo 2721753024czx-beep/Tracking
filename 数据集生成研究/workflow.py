@@ -130,11 +130,36 @@ def chrome_instructions(scene):
     print(output)
 
 
+def ego_instructions(scene):
+    folder = ROOT.parent / "downloads" / scene
+    folder.mkdir(parents=True, exist_ok=True)
+    guide = (ROOT.parent.parent / "提示词" / f"{scene}.md").read_text(encoding="utf-8")
+    guide = guide.replace(f"local/downloads/{scene}", str(folder))
+    guide = guide.replace(f"先看[场景设计](../场景/{scene}.md)。", "")
+    intro = (
+        "使用 `ego-browser nodejs` 操作已登录的 ChatGPT 与 Gemini 网页，禁止桌面截图式控制。"
+        "先用 `await profiles()` 确认 ChatGPT 与 Gemini 分别所在的浏览器 Profile，"
+        "再用 `createTaskSpace(name, { profileId })` 分别建立任务空间。\n"
+        "- ChatGPT 图像：每张图新建聊天，点「添加文件等内容 → 创建图像」提交提示词；"
+        "生成完成后从当前可见（`getBoundingClientRect().width > 50`）的 `main img` 读取 `blob:` 地址，"
+        "用 `page.fetch(src, { saveAs })` 保存原图。\n"
+        "- Gemini 视频：每段视频新建聊天，点「Upload & tools → Create video」并上传对应首帧与人物参考图后提交；"
+        "生成完成后读取 `video.src`，在临时标签页用 `waitForEvent('download')` 配合 `goto(videoSrc)` 保存 MP4 后关闭临时标签页。\n"
+        "- 遇到登录、验证码、浏览器权限弹窗、付费、升级或额度提示立即停手交由用户处理，不得绕过或修改浏览器权限。\n"
+        "- 单个素材不合格最多重试 2 次（保留原件并附提示词文档中的重试补充句）。"
+        "完成后关闭任务空间（`task.finish({ keep: [] })`），并输出绝对路径、服务与生成时间清单。\n\n"
+    )
+    output = ROOT.parent / f"Ego-{scene}.md"
+    output.write_text(intro + guide, encoding="utf-8")
+    print(output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scene", choices=SCENES)
     action = parser.add_subparsers(dest="action", required=True)
     action.add_parser("plan")
+    action.add_parser("ego")
     action.add_parser("chrome")
     action.add_parser("prompts")
     collect = action.add_parser("collect")
@@ -146,6 +171,9 @@ def main():
     action.add_parser("pack")
     args = parser.parse_args()
     plan = design(args.scene)
+    if args.action == "ego":
+        ego_instructions(args.scene)
+        return
     if args.action == "chrome":
         chrome_instructions(args.scene)
         return
