@@ -2,6 +2,8 @@
 
 ## 3.1
 
+- 完成全部 5 场生成式监控场景（`chain`/`fork`/`terminal`/`lookalike`/`gap`）端到端素材生成、独立 GT 标注与 3.1 检索对照，并补充 Gemini Ultra 与 Pro 质量对照记录（素材与截帧留本地）。
+
 - 统一生成式监控场景、提示词与 `workflow.py` 的约 10 秒视频时长口径（`pack` 改用 `ffprobe` 写入实测时长），并记录 Gemini Pro 单日视频额度实测边界。
 
 - 固化 `ego-browser` 自动生成监控素材流程（`数据集生成研究/workflow.py <场景> ego` 与 `README.md`），并完成 `chain` 场景 7 份素材端到端生成、打包及 3.1 边缘触发检索对照（素材与截帧留本地）。
