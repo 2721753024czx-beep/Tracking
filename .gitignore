@@ -75,6 +75,10 @@
 !/3.1/static/app.js
 !/3.1/tests/
 !/3.1/tests/test_search.py
+!/3.1/prototype/
+!/3.1/prototype/能力清单.md
+!/3.1/prototype/数据集盘点.md
+!/3.1/prototype/交互规格.md
 
 # Fictional dataset tooling. Generated workspace assets remain local.
 !/数据集生成研究/
