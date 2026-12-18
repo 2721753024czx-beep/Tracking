@@ -9,7 +9,7 @@ import numpy as np
 from ultralytics import YOLO
 
 from tracking3.reid import OSNetEncoder
-from search import edge
+from search import edge, infer_occluded_exits
 
 
 class Vision:
@@ -30,6 +30,8 @@ class Vision:
         active = None
         previous = None
         clip = None
+        clips = []
+        last_at = None
         index = 0
         try:
             while True:
@@ -42,11 +44,12 @@ class Vision:
                 at = capture.get(cv2.CAP_PROP_POS_MSEC) / 1000
                 if at > end:
                     break
+                last_at = at
                 ok, frame = capture.retrieve()
                 if not ok:
                     raise ValueError('录像解码失败')
                 if clip and at - clip['end'] > 2:
-                    yield clip
+                    clips.append(clip)
                     clip, active, previous = None, None, None
                 boxes = self.model.track(frame, persist=True, classes=[0], tracker='bytetrack.yaml',
                                          device='cpu', verbose=False)[0].boxes
@@ -84,9 +87,11 @@ class Vision:
                     clip['samples'].append(dict(time=at, image='data:image/jpeg;base64,' +
                                                 base64.b64encode(encoded).decode()))
             if clip:
-                yield clip
+                clips.append(clip)
         finally:
             capture.release()
+        infer_occluded_exits(clips, last_at)
+        yield from clips
 
 
 def record(url, path, duration):
