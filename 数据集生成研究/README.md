@@ -28,6 +28,13 @@ python3 3.1/dataset/workflow.py chain plan
 | 相似衣着 | [lookalike](场景/lookalike.md) | [lookalike](提示词/lookalike.md) |
 | 长间隔 | [gap](场景/gap.md) | [gap](提示词/gap.md) |
 
+## 复杂场景：两层商场人员走失（12 路）
+
+- 审阅总览：[商场走失/审阅总览.md](商场走失/审阅总览.md)
+- 完整场景设计：[商场走失/场景设计.md](商场走失/场景设计.md)（2 层商场平面、12 路摄像头参数与跨楼层邻接、走失剧情、期望 GT）
+- 机器可读配置与建模脚本：[scenes.py](商场走失/scenes.py)、[build_mall_blender.py](商场走失/build_mall_blender.py)、[draw_floorplan.py](商场走失/draw_floorplan.py)
+- 画面说明与视频提示词：[画面说明.md](商场走失/画面说明.md)、[视频提示词.md](商场走失/视频提示词.md)（Blender 工程、俯视总图、12 路渲染图与写实首帧均保留本地 `商场走失/local/`，待审阅确认后再生成视频）
+
 ## ego 浏览器自动生成与续跑
 
 在仓库根目录生成执行说明：

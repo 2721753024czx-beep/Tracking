@@ -1,0 +1,236 @@
+{
+  "scene_id": "mall_missing_child",
+  "scene_name": "星悦广场两层商场儿童走失场景",
+  "epoch_iso": "2026-01-01T10:00:00+08:00",
+  "epoch_ts": 1767232800.0,
+  "recommended_seed_camera": "m02",
+  "full_story_seed_camera": "m01",
+  "recommended_query_window_s": [
+    0,
+    145
+  ],
+  "expected_target_path": [
+    "m01",
+    "m02",
+    "m03",
+    "m04",
+    "m07",
+    "m08",
+    "m09",
+    "m10",
+    "m12"
+  ],
+  "expected_parallel_branches": [
+    {
+      "from": "m02",
+      "targets": [
+        "m03",
+        "m06"
+      ],
+      "note": "m03命中真目标，m06为负例"
+    },
+    {
+      "from": "m03",
+      "targets": [
+        "m04",
+        "m05"
+      ],
+      "note": "m04与m03共视重叠(00:19-00:22)；m05为相似衣着干扰D"
+    },
+    {
+      "from": "m09",
+      "targets": [
+        "m10",
+        "m11"
+      ],
+      "note": "m10进入盲区，m11为负例"
+    }
+  ],
+  "expected_cross_floor_hops": [
+    {
+      "from": "m04",
+      "to": "m07",
+      "via": "上行扶梯(1F→2F)",
+      "gap_s": 12
+    },
+    {
+      "from": "m06",
+      "to": "m11",
+      "via": "西直梯(1F↔2F)",
+      "gap_s": null
+    }
+  ],
+  "expected_long_gap": {
+    "from": "m10",
+    "to": "m12",
+    "leave_s": 60,
+    "reappear_s": 135,
+    "gap_s": 75,
+    "reason": "2F卫生间/母婴休息区及北连廊无监控盲区"
+  },
+  "expected_lookalike": {
+    "camera": "m05",
+    "start_s": 23,
+    "end_s": 28,
+    "actor": "decoy",
+    "resolution": "人工排除m05后主线收敛至m04→m07→..."
+  },
+  "expected_terminal_no_neighbor": {
+    "camera": "m12",
+    "exit_s": 140,
+    "reason": "右侧进入无监控儿童游乐区，出向邻接为空"
+  },
+  "expected_last": {
+    "camera": "m12",
+    "camera_name": "2F-儿童区入口M12",
+    "end_s": 140,
+    "clock": "02:20"
+  },
+  "events": [
+    {
+      "camera": "m01",
+      "camera_name": "1F-南主入口M01",
+      "floor": "1F",
+      "identity": "target",
+      "companions": [
+        "guardian"
+      ],
+      "start_s": 1,
+      "end_s": 7,
+      "clip_start_s": 1,
+      "clip_end_s": 7,
+      "entry": "左",
+      "exit": "右",
+      "note": "男童 T 与母亲 G 并肩从南主入口进入，片内 1 秒从画面左侧入画，自然步行至片内 7 秒从画面右侧触边出画，进入 1F 西南通道。"
+    },
+    {
+      "camera": "m02",
+      "camera_name": "1F-中庭西侧M02",
+      "floor": "1F",
+      "identity": "target",
+      "companions": [
+        "guardian"
+      ],
+      "start_s": 8,
+      "end_s": 15,
+      "clip_start_s": 2,
+      "clip_end_s": 9,
+      "entry": "左",
+      "exit": "右",
+      "note": "【走失现场 & 报警起点】片内 2 秒（共同 00:08）T 与母亲 G 从左侧入画；片内 4 秒 G 停在左侧服装店促销架前转身挑衣，片内 5 秒（共同 00:11）T 独自向右跑向中庭东侧，片内 9 秒（共同 00:15）从画面右侧触边出画；G 仍在原地未察觉。"
+    },
+    {
+      "camera": "m03",
+      "camera_name": "1F-中庭东侧M03",
+      "floor": "1F",
+      "identity": "target",
+      "companions": [],
+      "start_s": 16,
+      "end_s": 22,
+      "clip_start_s": 2,
+      "clip_end_s": 8,
+      "entry": "左",
+      "exit": "右",
+      "note": "片内 2 秒（共同 00:16）男童 T 独自从左侧入画穿越中庭东侧，片内 5–8 秒（共同 00:19–00:22）进入与 M04 共视的扶梯前平台，片内 8 秒（共同 00:22）从右侧触边出画。"
+    },
+    {
+      "camera": "m04",
+      "camera_name": "1F-上行扶梯口M04",
+      "floor": "1F",
+      "identity": "target",
+      "companions": [],
+      "start_s": 19,
+      "end_s": 25,
+      "clip_start_s": 1,
+      "clip_end_s": 7,
+      "entry": "右",
+      "exit": "左",
+      "note": "【共视重叠 + 跨楼层起点】片内 1 秒（共同 00:19）T 从右侧（与 M03 相对视角）步入共视平台，00:19–00:22 与 M03 同步拍到 T；片内 5 秒踏上向南上行的自动扶梯，片内 7 秒（共同 00:25）随扶梯从左侧触边出画上往 2F。"
+    },
+    {
+      "camera": "m05",
+      "camera_name": "1F-东通道口M05",
+      "floor": "1F",
+      "identity": "decoy",
+      "companions": [],
+      "start_s": 23,
+      "end_s": 28,
+      "clip_start_s": 3,
+      "clip_end_s": 8,
+      "entry": "右",
+      "exit": "左",
+      "note": "【相似衣着干扰】片内 3 秒（共同 00:23）干扰男童 D（同款亮黄外套+深蓝裤，但背黑色斜挎包、穿黑鞋）从右侧入画，片内 8 秒（共同 00:28）从左侧触边走向地铁连廊出口。无真目标 T，用于验证 3.1 相似衣着排查与人工排除。"
+    },
+    {
+      "camera": "m07",
+      "camera_name": "2F-扶梯到达口M07",
+      "floor": "2F",
+      "identity": "target",
+      "companions": [],
+      "start_s": 37,
+      "end_s": 42,
+      "clip_start_s": 2,
+      "clip_end_s": 7,
+      "entry": "右",
+      "exit": "左",
+      "note": "【跨楼层落点】距离开 M04 经过 12 秒扶梯运行，片内 2 秒（共同 00:37）男童 T 从右侧扶梯到达口走出，沿平台转向西侧，片内 7 秒（共同 00:42）从画面左侧触边出画进入 2F 南回廊。"
+    },
+    {
+      "camera": "m08",
+      "camera_name": "2F-南回廊M08",
+      "floor": "2F",
+      "identity": "target",
+      "companions": [],
+      "start_s": 43,
+      "end_s": 49,
+      "clip_start_s": 2,
+      "clip_end_s": 8,
+      "entry": "左",
+      "exit": "右",
+      "note": "【遮挡出画测试】片内 2 秒（共同 00:43）男童 T 从左侧入画向西步行；片内 5–6 秒（共同 00:46–00:47）经过回廊立柱并与迎面成年路人错身被短暂遮挡约 1 秒；随后重新清晰可见，片内 8 秒（共同 00:49）从画面右侧触边出画。"
+    },
+    {
+      "camera": "m09",
+      "camera_name": "2F-西回廊岔口M09",
+      "floor": "2F",
+      "identity": "target",
+      "companions": [],
+      "start_s": 50,
+      "end_s": 55,
+      "clip_start_s": 2,
+      "clip_end_s": 7,
+      "entry": "左",
+      "exit": "右",
+      "note": "【2F并行分支点】片内 2 秒（共同 00:50）男童 T 从近景左下/左侧入画，经过西直梯厅岔口未拐入直梯，继续向北偏右走向卫生间通道口，片内 7 秒（共同 00:55）从画面右侧/右上触边出画。"
+    },
+    {
+      "camera": "m10",
+      "camera_name": "2F-卫生间通道M10",
+      "floor": "2F",
+      "identity": "target",
+      "companions": [],
+      "start_s": 56,
+      "end_s": 60,
+      "clip_start_s": 2,
+      "clip_end_s": 6,
+      "entry": "左",
+      "exit": "右",
+      "note": "【进入长时间盲区】片内 2 秒（共同 00:56）男童 T 从左侧入画走入卫生间通道，片内 6 秒（共同 01:00）从右侧拐入无监控饮水/母婴休息区盲区，此后在盲区停留约 75 秒。"
+    },
+    {
+      "camera": "m12",
+      "camera_name": "2F-儿童区入口M12",
+      "floor": "2F",
+      "identity": "target",
+      "companions": [],
+      "start_s": 135,
+      "end_s": 140,
+      "clip_start_s": 2,
+      "clip_end_s": 7,
+      "entry": "左",
+      "exit": "右",
+      "note": "【75秒长间隔重现 + 触边无邻居终点】在盲区消失 75 秒后，片内 2 秒（共同 02:15）男童 T 从左侧连廊口重新出现，快步走向右侧儿童游乐区彩色拱门，片内 7 秒（共同 02:20）从右侧触边进入游乐区。M12 无出向邻居，3.1 报告触边无邻居，最后出现锁定为 M12（10:02:20）。"
+    }
+  ],
+  "status": "planned"
+}

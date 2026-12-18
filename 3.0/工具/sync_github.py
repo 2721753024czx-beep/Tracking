@@ -108,6 +108,16 @@ def allowed(path):
         '数据集生成研究/提示词/terminal.md',
         '数据集生成研究/提示词/lookalike.md',
         '数据集生成研究/提示词/gap.md',
+        '数据集生成研究/商场走失/场景设计.md',
+        '数据集生成研究/商场走失/画面说明.md',
+        '数据集生成研究/商场走失/视频提示词.md',
+        '数据集生成研究/商场走失/审阅总览.md',
+        '数据集生成研究/商场走失/scenes.py',
+        '数据集生成研究/商场走失/gt-planned.json',
+        '数据集生成研究/商场走失/cameras-planned.json',
+        '数据集生成研究/商场走失/build_mall_blender.py',
+        '数据集生成研究/商场走失/draw_floorplan.py',
+        '数据集生成研究/商场走失/generate_docs.py',
     }:
         return True
     if path == '3.0/工具/sync_github.py':
