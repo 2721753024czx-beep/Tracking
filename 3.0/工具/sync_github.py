@@ -118,6 +118,7 @@ def allowed(path):
         '数据集生成研究/商场走失/build_mall_blender.py',
         '数据集生成研究/商场走失/draw_floorplan.py',
         '数据集生成研究/商场走失/generate_docs.py',
+        '数据集生成研究/商场走失/pack_mall.py',
     }:
         return True
     if path == '3.0/工具/sync_github.py':
