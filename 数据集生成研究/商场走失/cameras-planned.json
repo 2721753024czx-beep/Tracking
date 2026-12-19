@@ -29,7 +29,7 @@
       "camera_id": "m02",
       "name": "1F-中庭西侧M02",
       "floor": "1F",
-      "recorded_at": 1767232806.0,
+      "recorded_at": 1767232807.0,
       "duration": 10.0,
       "media": "c309791d2910507f99995ec911ff8e55",
       "neighbors": [
@@ -41,7 +41,7 @@
       "camera_id": "m03",
       "name": "1F-中庭东侧M03",
       "floor": "1F",
-      "recorded_at": 1767232814.0,
+      "recorded_at": 1767232815.0,
       "duration": 10.0,
       "media": "7203152774e8518dbf953feb175c4c4b",
       "neighbors": [
@@ -73,7 +73,7 @@
       "camera_id": "m06",
       "name": "1F-西直梯厅M06",
       "floor": "1F",
-      "recorded_at": 1767232814.0,
+      "recorded_at": 1767232813.0,
       "duration": 10.0,
       "media": "ebfb0f775c335d01ba4bacc1f2841ba8",
       "neighbors": [
@@ -95,7 +95,7 @@
       "camera_id": "m08",
       "name": "2F-南回廊M08",
       "floor": "2F",
-      "recorded_at": 1767232841.0,
+      "recorded_at": 1767232842.0,
       "duration": 10.0,
       "media": "f3d02142bbe95d359d69d7d3222d2b9e",
       "neighbors": [
@@ -106,7 +106,7 @@
       "camera_id": "m09",
       "name": "2F-西回廊岔口M09",
       "floor": "2F",
-      "recorded_at": 1767232848.0,
+      "recorded_at": 1767232852.0,
       "duration": 10.0,
       "media": "1d5b25b4c236510dae89a39ac1afa976",
       "neighbors": [
@@ -118,7 +118,7 @@
       "camera_id": "m10",
       "name": "2F-卫生间通道M10",
       "floor": "2F",
-      "recorded_at": 1767232854.0,
+      "recorded_at": 1767232864.0,
       "duration": 10.0,
       "media": "f28ae1c36df55411a183129ef295b28b",
       "neighbors": [
@@ -129,7 +129,7 @@
       "camera_id": "m11",
       "name": "2F-西直梯厅M11",
       "floor": "2F",
-      "recorded_at": 1767232854.0,
+      "recorded_at": 1767232858.0,
       "duration": 10.0,
       "media": "35875e9d27855e11a2798dc1e5322134",
       "neighbors": [
@@ -140,7 +140,7 @@
       "camera_id": "m12",
       "name": "2F-儿童区入口M12",
       "floor": "2F",
-      "recorded_at": 1767232933.0,
+      "recorded_at": 1767232944.0,
       "duration": 10.0,
       "media": "b59cbf1708da57afa6c77d01942a54dc",
       "neighbors": []

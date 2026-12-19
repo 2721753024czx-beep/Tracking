@@ -1,21 +1,27 @@
 """Draw a high-resolution 2-floor top-down overview map for the shopping mall
-missing-child scenario (`商场走失`), directly reading geometry, camera FOV cones,
-directed adjacency arrows, and target/decoy paths from `scenes.py`.
+missing-child scenario (`商场走失`), directly reading geometry, 2F escalator cutout hole,
+2F blind-zone baffle wall, M08 occlusion pillar, camera FOV cones, directed adjacency arrows,
+and real 3D trajectories from `scenes.py`.
 """
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle, Wedge
+from matplotlib.patches import FancyArrowPatch, Rectangle, Wedge
 
-from scenes import BUILDING, CAMERA_BY_ID, CAMERAS, camera_yaw_pitch_deg, hfov_deg
+from scenes import (
+    BUILDING,
+    CAMERA_BY_ID,
+    CAMERAS,
+    TRAJECTORIES,
+    camera_yaw_pitch_deg,
+    hfov_deg,
+)
 
-# Prefer Chinese-capable fonts available on macOS.
 plt.rcParams["font.sans-serif"] = [
     "PingFang SC",
     "Hiragino Sans GB",
@@ -28,32 +34,37 @@ plt.rcParams["axes.unicode_minus"] = False
 
 
 def draw_floor_base(ax, floor: str) -> None:
-    ax.set_xlim(-25.5, 25.5)
-    ax.set_ylim(-19.5, 19.5)
+    ax.set_xlim(-19.5, 19.5)
+    ax.set_ylim(-15.5, 15.5)
     ax.set_aspect("equal")
     ax.set_facecolor("#f7f8fa")
 
-    # Outer shell
-    ax.add_patch(Rectangle((-24, -18), 48, 36, facecolor="#eef1f5", edgecolor="#2b3440", lw=2.2))
+    # Outer shell (36m x 28m: X in [-18, 18], Y in [-14, 14])
+    ax.add_patch(Rectangle((-18, -14), 36, 28, facecolor="#eef1f5", edgecolor="#2b3440", lw=2.2))
 
-    # Shops & functional zones
+    at = BUILDING["atrium"]
+    well = BUILDING["escalator_well_2f"]
+    sd = BUILDING["service_desk"]
+    pr = BUILDING["promo_rack"]
+    bz = BUILDING["blind_zone_2f"]
+    bf = bz["baffle_wall"]
+    ka = BUILDING["kids_zone_arch_2f"]
+
     if floor == "1F":
         zones = [
-            ((-24, -18), 10, 12, "#fdebd0", "西南精品服装店\n(走失发生处)"),
-            ((14, -18), 10, 14, "#e8f6f3", "东南咖啡/烘焙店"),
-            ((14, 4), 10, 14, "#eaf2f8", "东北文创书屋"),
-            ((-24, 5), 10, 13, "#f4ecf7", "西北精品超市入口"),
-            ((-22, -4), 8, 8, "#d6eaf8", "1F 西直梯厅\n(2部直梯)"),
-            ((14, -3), 10, 6, "#fef9e7", "1F 东通道\n→ 地铁连廊(无监控)"),
-            ((-5, -18), 10, 7, "#e9f7ef", "南主入口大厅"),
-            ((5.0, -5.2), 3.2, 2.2, "#fadbd8", "服务台\n(报警处)"),
+            ((-18.0, -14.0), 8.5, 9.5, "#fdebd0", "西南精品服装店\n(走失发生处)"),
+            ((10.5, -14.0), 7.5, 11.5, "#e8f6f3", "东南咖啡烘焙店"),
+            ((10.5, 2.5), 7.5, 11.5, "#eaf2f8", "东北文创书屋"),
+            ((-18.0, 3.5), 7.5, 10.5, "#f4ecf7", "西北生活馆/超市"),
+            ((-16.5, -3.5), 6.0, 7.0, "#d6eaf8", "1F 西直梯厅\n(2部直梯)"),
+            ((10.5, -2.5), 7.5, 5.0, "#fef9e7", "1F 东通道\n→ 地铁连廊"),
+            ((-4.5, -14.0), 9.0, 5.5, "#e9f7ef", "南主入口大厅"),
         ]
         for (x, y), w, h, color, label in zones:
             ax.add_patch(Rectangle((x, y), w, h, facecolor=color, edgecolor="#7f8c8d", lw=1.1))
-            ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=8.5, color="#2c3e50")
+            ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=8.0, color="#2c3e50")
 
-        # Atrium (1F open floor)
-        at = BUILDING["atrium"]
+        # Atrium open floor
         ax.add_patch(
             Rectangle(
                 (at["x0"], at["y0"]),
@@ -65,40 +76,58 @@ def draw_floor_base(ax, floor: str) -> None:
                 ls="--",
             )
         )
-        ax.text(0, 0.5, "1F 挑空中庭\n(18m × 12m)", ha="center", va="center", fontsize=10, fontweight="bold", color="#34495e")
+        ax.text(-0.5, 1.0, "1F 挑空中庭\n(12m × 8m)", ha="center", va="center", fontsize=9.5, fontweight="bold", color="#34495e")
 
-        # Shared FOV overlap platform highlight (M03 & M04)
+        # Unified Service Desk
         ax.add_patch(
-            Rectangle((6.2, -3.2), 5.6, 4.6, facecolor="#f9e79f", alpha=0.45, edgecolor="#d4ac0d", lw=1.2, ls=":")
+            Rectangle(
+                (sd["x0"], sd["y0"]),
+                sd["x1"] - sd["x0"],
+                sd["y1"] - sd["y0"],
+                facecolor="#d98880",
+                edgecolor="#78281f",
+                lw=1.2,
+            )
         )
-        ax.text(9.0, 2.0, "M03/M04 共视区", ha="center", va="bottom", fontsize=7.5, color="#9a7d0a", fontweight="bold")
+        ax.text((sd["x0"] + sd["x1"]) / 2, (sd["y0"] + sd["y1"]) / 2, "服务台", ha="center", va="center", fontsize=7.5, fontweight="bold", color="#4a235a")
+
+        # Promo rack outside SW boutique
+        ax.add_patch(
+            Rectangle((pr["x0"], pr["y0"]), pr["x1"] - pr["x0"], pr["y1"] - pr["y0"], facecolor="#d4ac0d", edgecolor="#7d6608", lw=1.0)
+        )
+
+        # Shared raw co-visibility zone (M03 & M04)
+        ax.add_patch(
+            Rectangle((3.2, -2.5), 4.0, 2.5, facecolor="#f9e79f", alpha=0.45, edgecolor="#b7950b", lw=1.2, ls=":")
+        )
+        ax.text(5.2, 0.35, "M03/M04原片共视", ha="center", va="bottom", fontsize=7.2, color="#7d6608", fontweight="bold")
 
         # Escalators (1F -> 2F)
-        ax.add_patch(Rectangle((9.9, -11.5), 1.2, 10.0, facecolor="#d5dbdb", edgecolor="#2c3e50", lw=1.2))
-        ax.text(10.5, -6.5, "上行\n扶梯\n↓2F", ha="center", va="center", fontsize=7.5, fontweight="bold", color="#1a5276")
-        ax.add_patch(Rectangle((11.5, -11.5), 1.2, 10.0, facecolor="#eaeded", edgecolor="#7f8c8d", lw=1.0))
-        ax.text(12.1, -6.5, "下行\n扶梯", ha="center", va="center", fontsize=7, color="#566573")
+        ax.add_patch(Rectangle((6.8, -10.0), 1.2, 9.0, facecolor="#d5dbdb", edgecolor="#2c3e50", lw=1.2))
+        ax.text(7.4, -5.5, "上行\n扶梯\n↓2F", ha="center", va="center", fontsize=7.2, fontweight="bold", color="#1a5276")
+        ax.add_patch(Rectangle((8.4, -10.0), 1.2, 9.0, facecolor="#eaeded", edgecolor="#7f8c8d", lw=1.0))
+        ax.text(9.0, -5.5, "下行\n扶梯", ha="center", va="center", fontsize=6.8, color="#566573")
 
         # South entrance doors
-        ax.plot([-2.5, 2.5], [-18, -18], color="#1e8449", lw=4.5)
-        ax.text(0, -18.8, "▲ 南主入口大门", ha="center", va="top", fontsize=8.5, fontweight="bold", color="#1e8449")
+        ax.plot([-2.8, 2.8], [-14.0, -14.0], color="#1e8449", lw=4.5)
+        ax.text(0, -14.6, "▲ 南主入口大门", ha="center", va="top", fontsize=8.2, fontweight="bold", color="#1e8449")
     else:
         zones = [
-            ((-24, -18), 10, 12, "#f2f4f4", "2F 西南亲子餐饮"),
-            ((14, -18), 10, 14, "#f2f4f4", "2F 东南甜品/休闲"),
-            ((15, 6), 9, 12, "#fdebd0", "奇趣儿童游乐区\n(内部无监控/终点)"),
-            ((-24, 5), 10, 13, "#f2f4f4", "2F 西北母婴店"),
-            ((-22, -4), 8, 8, "#d6eaf8", "2F 西直梯厅\n(与1F对齐)"),
-            ((-14, 11), 9, 5, "#ebf5fb", "卫生间通道"),
-            ((-5, 11), 7, 7, "#fadbd8", "无监控盲区\n(卫生间/休息连廊\n停留75秒)"),
-            ((2, 11), 13, 5, "#fef9e7", "2F 北东走廊"),
+            ((-18.0, -14.0), 7.5, 10.5, "#f2f4f4", "2F 西南区域"),
+            ((-10.5, -14.0), 13.5, 4.2, "#fef5e7", "2F 南侧亲子餐饮 / 母婴馆"),
+            ((10.5, -14.0), 7.5, 10.0, "#f2f4f4", "2F 东南甜品休闲"),
+            ((11.5, 4.0), 6.5, 10.0, "#fdebd0", "奇趣儿童区\n(内部无监控/终点)"),
+            ((-18.0, 3.5), 7.5, 10.5, "#f2f4f4", "2F 西北母婴店"),
+            ((-16.5, -3.5), 6.0, 7.0, "#d6eaf8", "2F 西直梯厅\n(与1F对齐)"),
+            ((-10.5, 8.5), 7.0, 4.5, "#ebf5fb", "2F 卫生间通道"),
+            ((bz["x0"], bz["y0"]), bz["x1"] - bz["x0"], 5.5, "#fadbd8", "无监控盲区\n(停留75秒)"),
+            ((bz["x1"], 8.5), 8.0, 4.5, "#fef9e7", "2F 北东走廊"),
         ]
         for (x, y), w, h, color, label in zones:
             ax.add_patch(Rectangle((x, y), w, h, facecolor=color, edgecolor="#7f8c8d", lw=1.1))
-            ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=8.5, color="#2c3e50")
+            ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=7.8, color="#2c3e50")
 
         # Atrium void on 2F
-        at = BUILDING["atrium"]
         ax.add_patch(
             Rectangle(
                 (at["x0"], at["y0"]),
@@ -110,25 +139,45 @@ def draw_floor_base(ax, floor: str) -> None:
                 hatch="///",
             )
         )
-        ax.text(0, 0, "中庭挑空\n(玻璃护栏)", ha="center", va="center", fontsize=10, fontweight="bold", color="#2c3e50",
-                bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.85, edgecolor="none"))
+        ax.text(0, 0, "中庭挑空\n(玻璃护栏)", ha="center", va="center", fontsize=9.5, fontweight="bold", color="#2c3e50",
+                bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.88, edgecolor="none"))
 
-        # Escalator arrival on 2F
-        ax.add_patch(Rectangle((9.9, -11.5), 1.2, 10.0, facecolor="#d5dbdb", edgecolor="#2c3e50", lw=1.2))
-        ax.text(10.5, -10.0, "上行\n到达口", ha="center", va="center", fontsize=7.5, fontweight="bold", color="#1a5276")
-        ax.add_patch(Rectangle((11.5, -11.5), 1.2, 10.0, facecolor="#eaeded", edgecolor="#7f8c8d", lw=1.0))
+        # 2F Escalator Cutout Hole (explicitly open well + guardrails)
+        ax.add_patch(
+            Rectangle(
+                (well["x0"], well["y0"]),
+                well["x1"] - well["x0"],
+                well["y1"] - well["y0"],
+                facecolor="#d4e6f1",
+                edgecolor="#1b4f72",
+                lw=1.8,
+                hatch="xxx",
+            )
+        )
+        ax.text(8.2, -5.5, "2F 扶梯孔\n(开口+护栏)", ha="center", va="center", fontsize=7.2, fontweight="bold", color="#154360",
+                bbox=dict(boxstyle="round,pad=0.18", facecolor="white", alpha=0.88, edgecolor="#1b4f72", lw=0.7))
+        ax.text(7.4, -10.3, "▲到达口", ha="center", va="top", fontsize=7.0, fontweight="bold", color="#1a5276")
 
-        # Structural pillar in 2F south corridor (occlusion test at M08)
-        ax.add_patch(Rectangle((-1.4, -7.6), 0.8, 0.8, facecolor="#34495e", edgecolor="#1b2631", lw=1.2))
-        ax.text(-1.0, -6.5, "遮挡立柱", ha="center", va="bottom", fontsize=7.5, color="#922b21", fontweight="bold")
+        # M08 Structural Occlusion Pillar
+        p8 = BUILDING["m08_occlusion_pillar"]
+        ax.add_patch(
+            Rectangle((p8["x0"], p8["y0"]), p8["x1"] - p8["x0"], p8["y1"] - p8["y0"], facecolor="#2c3e50", edgecolor="#1b2631", lw=1.3, zorder=8)
+        )
+        ax.text((p8["x0"] + p8["x1"]) / 2, p8["y1"] + 0.3, "M08近边遮挡柱", ha="center", va="bottom", fontsize=7.2, color="#922b21", fontweight="bold")
 
-        # Archway to kids zone
-        ax.plot([15, 15], [12.0, 15.0], color="#d35400", lw=4.5)
+        # Blind-zone Partition Walls & Central Staggered Baffle Wall
+        ax.plot([bz["x0"], bz["x0"]], [8.5, 11.0], color="#1b2631", lw=2.8, zorder=7)
+        ax.plot([bz["x1"], bz["x1"]], [8.5, 11.0], color="#1b2631", lw=2.8, zorder=7)
+        ax.add_patch(Rectangle((bf["x0"] - 0.12, bf["y0"]), 0.24, bf["y1"] - bf["y0"], facecolor="#922b21", edgecolor="#641e16", lw=1.0, zorder=8))
+        ax.text(0.0, 14.3, "中置错位隔墙(阻断M10与M12直视)", ha="center", va="bottom", fontsize=7.2, color="#922b21", fontweight="bold")
 
-    # Structural columns at atrium corners
-    for cx in (-9.0, 9.0):
-        for cy in (-6.0, 6.0):
-            ax.add_patch(Rectangle((cx - 0.35, cy - 0.35), 0.7, 0.7, facecolor="#566573", edgecolor="#2c3e50"))
+        # Kids Zone Archway
+        ax.plot([ka["x"], ka["x"]], [ka["door_y"][0], ka["door_y"][1]], color="#d35400", lw=4.5, zorder=7)
+
+    # Atrium corner structural columns
+    for cx in (at["x0"], at["x1"]):
+        for cy in (at["y0"], at["y1"]):
+            ax.add_patch(Rectangle((cx - 0.35, cy - 0.35), 0.7, 0.7, facecolor="#566573", edgecolor="#2c3e50", zorder=7))
 
     ax.set_xlabel("X 东西方向 (米)", fontsize=9)
     ax.set_ylabel("Y 南北方向 (米)", fontsize=9)
@@ -137,11 +186,25 @@ def draw_floor_base(ax, floor: str) -> None:
 
 def draw_cameras_and_links(ax, floor: str) -> None:
     floor_cams = [c for c in CAMERAS if c["floor"] == floor]
+    label_offsets = {
+        "m01": (1.8, 0.5),
+        "m02": (1.5, -1.2),
+        "m03": (1.8, -0.8),
+        "m04": (-1.7, -1.0),
+        "m05": (0.0, 1.3),
+        "m06": (1.3, 1.0),
+        "m07": (-1.5, 0.9),
+        "m08": (1.4, 0.9),
+        "m09": (1.5, -0.8),
+        "m10": (0.0, -1.2),
+        "m11": (1.3, 1.0),
+        "m12": (0.0, -1.2),
+    }
     for cam in floor_cams:
         px, py, _ = cam["pos"]
         yaw, _ = camera_yaw_pitch_deg(cam)
         fov = hfov_deg(cam["lens_mm"])
-        radius = 8.5 if cam["lens_mm"] <= 20 else 7.5
+        radius = 6.2 if cam["lens_mm"] <= 23 else 5.5
         wedge = Wedge(
             (px, py),
             radius,
@@ -153,24 +216,7 @@ def draw_cameras_and_links(ax, floor: str) -> None:
             lw=0.9,
         )
         ax.add_patch(wedge)
-
-        # Camera icon
-        ax.plot(px, py, marker="o", markersize=8.5, color="#1f618d", markeredgecolor="white", markeredgewidth=1.2, zorder=6)
-        # Label offset to avoid clutter
-        label_offsets = {
-            "m01": (2.2, 0.6),
-            "m02": (-1.5, -1.6),
-            "m03": (-1.8, -1.4),
-            "m04": (1.8, 1.0),
-            "m05": (0.0, 1.3),
-            "m06": (1.5, 1.2),
-            "m07": (1.6, -1.4),
-            "m08": (0.0, 1.1),
-            "m09": (1.8, -1.2),
-            "m10": (-1.0, -1.5),
-            "m11": (1.5, 1.2),
-            "m12": (0.0, -1.6),
-        }
+        ax.plot(px, py, marker="o", markersize=8.0, color="#1f618d", markeredgecolor="white", markeredgewidth=1.2, zorder=9)
         ox, oy = label_offsets.get(cam["id"], (0.8, 0.8))
         ax.text(
             px + ox,
@@ -178,14 +224,14 @@ def draw_cameras_and_links(ax, floor: str) -> None:
             cam["id"].upper(),
             ha="center",
             va="center",
-            fontsize=8.5,
+            fontsize=8.0,
             fontweight="bold",
             color="#154360",
-            bbox=dict(boxstyle="round,pad=0.2", facecolor="white", edgecolor="#2980b9", alpha=0.92),
-            zorder=7,
+            bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor="#2980b9", alpha=0.92),
+            zorder=10,
         )
 
-    # Directed adjacency arrows within same floor
+    # Directed adjacency arrows
     for cam in floor_cams:
         x1, y1, _ = cam["pos"]
         for nid in cam["neighbors"]:
@@ -196,76 +242,74 @@ def draw_cameras_and_links(ax, floor: str) -> None:
                     (x1, y1),
                     (x2, y2),
                     connectionstyle="arc3,rad=0.14",
-                    arrowstyle="-|>,head_length=6,head_width=3.5",
+                    arrowstyle="-|>,head_length=5.5,head_width=3.2",
                     color="#7d3c98",
-                    lw=1.3,
+                    lw=1.2,
                     ls="--",
-                    alpha=0.75,
+                    alpha=0.72,
                     zorder=5,
                 )
                 ax.add_patch(arrow)
             else:
-                # Cross-floor badge near camera
                 ax.text(
-                    x1,
-                    y1 - 2.4 if y1 > 0 else y1 + 2.4,
+                    x1 + (1.8 if x1 < 0 else -2.0),
+                    y1 + (1.6 if y1 > 0 else -1.6),
                     f"跨层→{nid.upper()}",
                     ha="center",
                     va="center",
-                    fontsize=7.2,
+                    fontsize=7.0,
                     color="#6c3483",
                     fontweight="bold",
-                    bbox=dict(boxstyle="round,pad=0.18", facecolor="#f5eef8", edgecolor="#8e44ad", lw=0.8),
-                    zorder=8,
+                    bbox=dict(boxstyle="round,pad=0.16", facecolor="#f5eef8", edgecolor="#8e44ad", lw=0.8),
+                    zorder=10,
                 )
 
 
 def draw_routes(ax, floor: str) -> None:
+    tp = TRAJECTORIES["target"]
     if floor == "1F":
-        # T + G together (M01 -> M02)
-        pts_tg = [(0.0, -17.5), (-1.5, -12.5), (-9.5, -8.5)]
-        ax.plot([p[0] for p in pts_tg], [p[1] for p in pts_tg], color="#27ae60", lw=2.8, zorder=6, label="T+G 同行 (00:01–00:10)")
-        # T alone (M02 -> M03 -> M04 -> escalator)
-        pts_t = [(-9.5, -8.5), (-3.0, -6.2), (3.5, -2.5), (9.5, -1.2), (10.5, -2.0), (10.5, -10.5)]
-        ax.plot([p[0] for p in pts_t], [p[1] for p in pts_t], color="#e74c3c", lw=3.0, zorder=6, label="走失儿童 T 路线")
-        for i in range(len(pts_t) - 1):
-            ax.annotate(
-                "",
-                xy=pts_t[i + 1],
-                xytext=pts_t[i],
-                arrowprops=dict(arrowstyle="-|>", color="#c0392b", lw=2.0),
-                zorder=6,
-            )
-        # Lost marker
-        ax.plot(-9.5, -8.5, marker="*", markersize=14, color="#d35400", markeredgecolor="white", zorder=9)
-        ax.text(-9.5, -10.3, "走失点 00:11", ha="center", va="top", fontsize=8, fontweight="bold", color="#d35400")
+        # T + G together (00:01 -> 00:10)
+        pts_tg = [(x, y) for t, x, y, _ in tp if 1.0 <= t <= 10.0]
+        ax.plot([p[0] for p in pts_tg], [p[1] for p in pts_tg], color="#27ae60", lw=2.8, zorder=7, label="T+G 同行 (00:01–00:10)")
+
+        # T alone (00:10 -> 00:37 on escalator)
+        pts_t = [(x, y) for t, x, y, _ in tp if 10.0 <= t <= 37.0]
+        ax.plot([p[0] for p in pts_t], [p[1] for p in pts_t], color="#e74c3c", lw=2.8, zorder=7, label="走失儿童 T 路线 (1.1–1.4 m/s)")
+        for i in (1, 3, 5, 7):
+            if i + 1 < len(pts_t):
+                ax.annotate("", xy=pts_t[i + 1], xytext=pts_t[i], arrowprops=dict(arrowstyle="-|>", color="#c0392b", lw=1.8), zorder=7)
+
+        # Lost marker at promo rack
+        ax.plot(-7.1, -7.8, marker="*", markersize=13, color="#d35400", markeredgecolor="white", zorder=11)
+        ax.text(-7.2, -9.2, "10s停/11s分离", ha="center", va="top", fontsize=7.5, fontweight="bold", color="#d35400")
 
         # Decoy D in M05
-        pts_d = [(15.2, 0.0), (23.0, 0.0)]
-        ax.plot([p[0] for p in pts_d], [p[1] for p in pts_d], color="#f39c12", lw=2.8, ls="-.", zorder=6, label="相似衣着干扰 D (M05)")
-        ax.annotate("", xy=pts_d[1], xytext=pts_d[0], arrowprops=dict(arrowstyle="-|>", color="#d68910", lw=2.0), zorder=6)
+        dp = [(x, y) for _, x, y, _ in TRAJECTORIES["decoy"]]
+        ax.plot([p[0] for p in dp], [p[1] for p in dp], color="#f39c12", lw=2.8, ls="-.", zorder=7, label="相似衣着干扰 D (M05)")
+        ax.annotate("", xy=dp[-2], xytext=dp[1], arrowprops=dict(arrowstyle="-|>", color="#d68910", lw=1.9), zorder=7)
     else:
-        # T on 2F: M07 -> M08 -> M09 -> M10
-        pts_t1 = [(10.5, -11.5), (7.0, -9.2), (2.0, -8.8), (-1.0, -8.8), (-7.0, -8.8), (-11.5, -5.0), (-11.5, 6.0), (-11.5, 13.0), (-5.5, 14.0)]
-        ax.plot([p[0] for p in pts_t1], [p[1] for p in pts_t1], color="#e74c3c", lw=3.0, zorder=6, label="走失儿童 T 可见路线")
-        for idx in (1, 3, 5, 7):
-            ax.annotate("", xy=pts_t1[idx + 1], xytext=pts_t1[idx], arrowprops=dict(arrowstyle="-|>", color="#c0392b", lw=2.0), zorder=6)
+        # T on 2F before blind zone (00:37 -> 01:11)
+        pts_t1 = [(x, y) for t, x, y, _ in tp if 37.0 <= t <= 71.0]
+        ax.plot([p[0] for p in pts_t1], [p[1] for p in pts_t1], color="#e74c3c", lw=2.8, zorder=7, label="走失儿童 T 2F路线")
+        for i in (1, 3, 5, 8, 10, 11):
+            if i + 1 < len(pts_t1):
+                ax.annotate("", xy=pts_t1[i + 1], xytext=pts_t1[i], arrowprops=dict(arrowstyle="-|>", color="#c0392b", lw=1.8), zorder=7)
 
-        # Blind zone dotted path (75s gap)
-        pts_blind = [(-5.5, 14.0), (-1.5, 15.0), (3.5, 13.8)]
-        ax.plot([p[0] for p in pts_blind], [p[1] for p in pts_blind], color="#c0392b", lw=2.4, ls=":", zorder=6, label="盲区停留/穿行 (75秒)")
+        # Blind zone path directly from TRAJECTORIES["target"] (71s -> 146s, detouring around central baffle wall)
+        pts_blind = [(x, y) for t, x, y, _ in tp if 71.0 <= t <= 146.0]
+        ax.plot([p[0] for p in pts_blind], [p[1] for p in pts_blind], color="#c0392b", lw=2.4, ls=":", zorder=7, label="盲区绕行/停留 (75秒)")
 
-        # T reappears in M12 and enters kids zone
-        pts_t2 = [(3.5, 13.8), (14.8, 13.8)]
-        ax.plot([p[0] for p in pts_t2], [p[1] for p in pts_t2], color="#e74c3c", lw=3.0, zorder=6)
-        ax.annotate("", xy=pts_t2[1], xytext=pts_t2[0], arrowprops=dict(arrowstyle="-|>", color="#c0392b", lw=2.2), zorder=6)
+        # T reappears in M12 (02:26 -> 02:32)
+        pts_t2 = [(x, y) for t, x, y, _ in tp if t >= 146.0]
+        ax.plot([p[0] for p in pts_t2], [p[1] for p in pts_t2], color="#e74c3c", lw=2.8, zorder=7)
+        ax.annotate("", xy=pts_t2[-2], xytext=pts_t2[0], arrowprops=dict(arrowstyle="-|>", color="#c0392b", lw=2.0), zorder=7)
 
         # Final appearance marker
-        ax.plot(14.6, 13.8, marker="X", markersize=12, color="#922b21", markeredgecolor="white", zorder=9)
-        ax.text(11.5, 16.5, "最后出现 M12 (02:20)\n触边无邻居终点", ha="center", va="bottom", fontsize=8, fontweight="bold", color="#922b21",
-                bbox=dict(boxstyle="round,pad=0.2", facecolor="#fdedec", edgecolor="#c0392b"))
+        ax.plot(11.6, 11.2, marker="X", markersize=11, color="#922b21", markeredgecolor="white", zorder=11)
+        ax.text(10.0, 13.7, "最后出现 M12 (02:32)\n触边无邻居终点", ha="center", va="bottom", fontsize=7.5, fontweight="bold", color="#922b21",
+                bbox=dict(boxstyle="round,pad=0.18", facecolor="#fdedec", edgecolor="#c0392b"))
 
-    ax.legend(loc="lower left", fontsize=7.8, framealpha=0.92)
+    ax.legend(loc="lower left", fontsize=7.5, framealpha=0.92)
 
 
 def main() -> None:
@@ -274,20 +318,20 @@ def main() -> None:
 
     fig, axes = plt.subplots(1, 2, figsize=(18, 8.2), dpi=160)
     fig.suptitle(
-        "星悦广场儿童走失场景 · 双层俯视平面总图（12路摄像头视野 / 有向邻接 / 走失与干扰路线）",
-        fontsize=14,
+        "星悦广场儿童走失场景 · 双层俯视平面总图（36m×28m / 12路侧拍视野 / 2F扶梯孔与盲区隔墙 / 真实步速路径）",
+        fontsize=13.5,
         fontweight="bold",
         y=0.97,
     )
 
     for ax, floor, title in (
-        (axes[0], "1F", "1F 平面图（M01–M06：入场、走失现场、M03/M04共视、M05相似衣着、上行扶梯）"),
-        (axes[1], "2F", "2F 平面图（M07–M12：扶梯到达、M08遮挡、M09分支、75秒盲区、M12无邻居终点）"),
+        (axes[0], "1F", "1F 平面图（M01–M06：10s停/11s分离、M03/M04原片共视、M04/M05检索并行、上行扶梯14s含盲12s）"),
+        (axes[1], "2F", "2F 平面图（M07–M12：2F扶梯孔、M08近边柱遮挡不重现、M09分支、75s隔墙盲区、M12无邻居终点）"),
     ):
         draw_floor_base(ax, floor)
         draw_cameras_and_links(ax, floor)
         draw_routes(ax, floor)
-        ax.set_title(title, fontsize=10.5, fontweight="bold", pad=8)
+        ax.set_title(title, fontsize=10.0, fontweight="bold", pad=8)
 
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     fig.savefig(out_path, dpi=160)

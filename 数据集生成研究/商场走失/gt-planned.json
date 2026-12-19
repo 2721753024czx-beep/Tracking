@@ -5,10 +5,53 @@
   "epoch_ts": 1767232800.0,
   "recommended_seed_camera": "m02",
   "full_story_seed_camera": "m01",
+  "recommended_thresholds": {
+    "ui_default": 0.65,
+    "benchmark_cross_view": 0.55,
+    "note": "默认界面阈值 0.65 用于标准验收；0.55 用于跨视角与相似衣着干扰对照，两者均需在完整时间窗下分别记录结果。"
+  },
+  "recommended_query_windows_s": {
+    "alarm_seed_m02": [
+      7.0,
+      155.0
+    ],
+    "full_story_seed_m01": [
+      0.0,
+      155.0
+    ],
+    "full_clip_coverage_end_s": 154.0,
+    "note": "完整时间窗须覆盖至 M12 录像末尾（02:34，即 154.00s）及以后，避免截断盲区后的终点片段。"
+  },
   "recommended_query_window_s": [
-    0,
-    145
+    0.0,
+    155.0
   ],
+  "time_semantics": {
+    "exact_decimals": "全部 GT 与文档均精确保留 4fps/24fps 小数秒，不四舍五入取整。",
+    "three_exit_tiers": "严格区分三层离画口径：(1) 触边触发(actual_exit_trigger_s，3.1 首次在进入内部后触 3% 边)；(2) 有效框末帧(4fps/24fps 仍满足最小有效框门槛)；(3) 彻底出画(24fps 全空起算点，0/54 采样点起)。",
+    "first_touch_vs_exit_trigger": "near and (previous is False) and (clip['edge'] is None) — 入画首帧(previous is None)或连续贴入画边(previous is True)均被过滤，仅在完整进入画面内部(previous=False)后再触及 3% 边界时触发出口。",
+    "timeline_grouping_rule": "3.1 timeline() 按严格重叠 start < prev_group_end 合并；因 M03 触边(22.00s)后在 3% 边缘带仍有 0.50s 尾帧至完全出画(22.50s)，且 M04 原片共视在 M03 触边时刻(22.00s)起检即命中，故实测 M03/M04/M05 同组（排除 M05 后为 M03/M04 同组）；仅当 M03 触边即末帧(m03.end == m03.edge)时 M03 与 M04 拆为先后两组。",
+    "story_vs_sampled_gap_rule": "区分物理剧情盲区时长（扶梯中段 12.0s / 二层盲区 75.0s）与 4fps 实测前后镜头采样间隔（末帧→首帧、触边触发→下一镜头首帧）。"
+  },
+  "separation_timeline": {
+    "mother_stop_s": 10.0,
+    "child_separate_s": 11.0,
+    "m02_4fps_visible_s": [
+      7.5,
+      13.75
+    ],
+    "m02_edge_contact_common_s": 13.5,
+    "m02_edge_contact_clip_s": 6.5,
+    "m02_valid_bbox_24fps_end_common_s": 13.833,
+    "m02_valid_bbox_24fps_end_clip_s": 6.833,
+    "m02_last_any_sample_24fps_common_s": 13.958,
+    "m02_first_full_empty_common_s": 14.0,
+    "m02_first_full_empty_clip_s": 7.0,
+    "m02_fully_exited_before_clip_7s": true,
+    "mother_alone_frames_24fps": 72,
+    "mother_alone_duration_s": 3.0,
+    "mother_remains_in_m02": true
+  },
   "expected_target_path": [
     "m01",
     "m02",
@@ -27,7 +70,8 @@
         "m03",
         "m06"
       ],
-      "note": "m03命中真目标，m06为负例"
+      "retrieval_parallel": false,
+      "note": "m03 命中真目标，m06 为无目标负例（不产生并行节点）"
     },
     {
       "from": "m03",
@@ -35,7 +79,29 @@
         "m04",
         "m05"
       ],
-      "note": "m04与m03共视重叠(00:19-00:22)；m05为相似衣着干扰D"
+      "retrieval_parallel": true,
+      "timeline_group_before_excl_m05": [
+        "m03",
+        "m04",
+        "m05"
+      ],
+      "timeline_group_after_excl_m05": [
+        "m03",
+        "m04"
+      ],
+      "m03_trigger_s": 22.0,
+      "m03_full_exit_s": 22.5,
+      "m03_m04_tail_overlap_s": 0.5,
+      "m04_retrieved_window_s": [
+        22.0,
+        25.5
+      ],
+      "m05_window_s": [
+        22.5,
+        28.25
+      ],
+      "m04_m05_strict_overlap_s": 3.0,
+      "note": "原片中 M03/M04 共视扶梯前平台（4fps 19.00–22.50s）；3.1 检索从 M03 触边（22.00s）起同时查 M04 与 M05，因 M03 触边后至完全出画（22.50s）存在 0.50s 边缘尾帧且 M04 起检即命中，3.1 timeline() 按 start < end 实测将 ['m03', 'm04', 'm05'] 归为同组（M04/M05 严格重叠 3.00s），排除 M05 后收敛为 ['m03', 'm04']；仅当 M03 触边即末帧时 M03 与 M04 拆为先后两组。"
     },
     {
       "from": "m09",
@@ -43,48 +109,99 @@
         "m10",
         "m11"
       ],
-      "note": "m10进入盲区，m11为负例"
+      "retrieval_parallel": false,
+      "note": "m10 进入盲区，m11 为无目标负例（不产生并行节点）"
     }
   ],
+  "expected_raw_covisibility": {
+    "cameras": [
+      "m03",
+      "m04"
+    ],
+    "raw_overlap_s": [
+      19.0,
+      22.5
+    ],
+    "duration_s": 3.5,
+    "decoy_leak_in_m04": [],
+    "retrieval_behavior": "3.1 timeline() 按严格重叠 start < prev_group_end 合并；因 M03 触边(22.00s)后在 3% 边缘带仍有 0.50s 尾帧至完全出画(22.50s)，且 M04 原片共视在 M03 触边时刻(22.00s)起检即命中，故实测 M03/M04/M05 同组（排除 M05 后为 M03/M04 同组）；仅当 M03 触边即末帧(m03.end == m03.edge)时 M03 与 M04 拆为先后两组。"
+  },
   "expected_cross_floor_hops": [
     {
       "from": "m04",
       "to": "m07",
       "via": "上行扶梯(1F→2F)",
-      "gap_s": 12
+      "story_total_escalator_s": 14.0,
+      "story_blind_gap_s": 12.0,
+      "board_s": 23.0,
+      "m04_exit_trigger_s": 24.75,
+      "m04_4fps_last_visible_s": 25.5,
+      "m07_4fps_first_visible_s": 36.25,
+      "sampled_interclip_gap_s": 10.75,
+      "sampled_trigger_to_next_start_s": 11.5
     },
     {
       "from": "m06",
       "to": "m11",
-      "via": "西直梯(1F↔2F)",
-      "gap_s": null
+      "via": "西直梯(1F与2F)",
+      "story_total_escalator_s": null,
+      "story_blind_gap_s": null
     }
   ],
+  "expected_occluded_exit": {
+    "camera": "m08",
+    "trigger_mode": "occluded_exit",
+    "direct_3pct_edge": false,
+    "reappear_after_occlusion": false,
+    "last_visible_s": 50.75,
+    "last_bbox_norm": [
+      0.884,
+      0.165,
+      0.926,
+      0.355
+    ],
+    "pillar_u_range": [
+      0.829,
+      1.157
+    ],
+    "next_camera": "m09"
+  },
   "expected_long_gap": {
     "from": "m10",
     "to": "m12",
-    "leave_s": 60,
-    "reappear_s": 135,
-    "gap_s": 75,
-    "reason": "2F卫生间/母婴休息区及北连廊无监控盲区"
+    "story_blind_gap_s": 75.0,
+    "m10_exit_trigger_s": 71.0,
+    "m10_4fps_last_visible_s": 71.25,
+    "m12_4fps_first_visible_s": 146.5,
+    "sampled_interclip_gap_s": 75.25,
+    "sampled_trigger_to_next_start_s": 75.5,
+    "reason": "2F 卫生间/母婴休息区及中置隔墙盲区"
   },
   "expected_lookalike": {
     "camera": "m05",
-    "start_s": 23,
-    "end_s": 28,
     "actor": "decoy",
-    "resolution": "人工排除m05后主线收敛至m04→m07→..."
+    "direction": "右入左出",
+    "start_s": 22.5,
+    "end_s": 28.25,
+    "exit_trigger_s": 27.75,
+    "valid_bbox_24fps_end_s": 28.292,
+    "last_any_sample_24fps_s": 28.5,
+    "first_full_empty_24fps_s": 28.542,
+    "tail_full_empty_frames_24fps": 35,
+    "tail_empty_duration_s": 1.458,
+    "resolution": "人工核对黑色斜挎包与黑鞋后排除 m05，主线收敛至 m04→m07→..."
   },
   "expected_terminal_no_neighbor": {
     "camera": "m12",
-    "exit_s": 140,
+    "exit_trigger_s": 151.75,
+    "end_s": 152.25,
     "reason": "右侧进入无监控儿童游乐区，出向邻接为空"
   },
   "expected_last": {
     "camera": "m12",
     "camera_name": "2F-儿童区入口M12",
-    "end_s": 140,
-    "clock": "02:20"
+    "end_s": 152.25,
+    "clock": "02:32.25"
   },
   "events": [
     {
@@ -95,13 +212,29 @@
       "companions": [
         "guardian"
       ],
-      "start_s": 1,
-      "end_s": 7,
-      "clip_start_s": 1,
-      "clip_end_s": 7,
+      "start_s": 0.25,
+      "end_s": 7.25,
+      "clip_start_s": 0.25,
+      "clip_end_s": 7.25,
+      "first_edge_contact_3pct": {
+        "common_s": 0.25,
+        "clip_s": 0.25,
+        "sides": "L",
+        "bbox_norm": [
+          0.006,
+          0.472,
+          0.068,
+          0.685
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 6.75,
+      "actual_exit_trigger_clip_s": 6.75,
+      "full_exit_4fps_s": 7.25,
       "entry": "左",
       "exit": "右",
-      "note": "男童 T 与母亲 G 并肩从南主入口进入，片内 1 秒从画面左侧入画，自然步行至片内 7 秒从画面右侧触边出画，进入 1F 西南通道。"
+      "exit_mode": "edge_3pct",
+      "note": "男童 T 与母亲 G 并肩从南主入口进入：4fps 可见 0.25–7.25s（片内 0.25–7.25s），0.25s 左入画触边被 3.1 previous is False 过滤，以 1.22–1.35 m/s 自然步行至 6.75s（片内 6.75s）触及右 3% 边触发出口，4fps 末帧 7.25s（24fps 7.375s）。"
     },
     {
       "camera": "m02",
@@ -111,13 +244,29 @@
       "companions": [
         "guardian"
       ],
-      "start_s": 8,
-      "end_s": 15,
-      "clip_start_s": 2,
-      "clip_end_s": 9,
-      "entry": "左",
+      "start_s": 7.5,
+      "end_s": 13.75,
+      "clip_start_s": 0.5,
+      "clip_end_s": 6.75,
+      "first_edge_contact_3pct": {
+        "common_s": 7.5,
+        "clip_s": 0.5,
+        "sides": "B",
+        "bbox_norm": [
+          0.581,
+          0.905,
+          0.664,
+          0.981
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 13.5,
+      "actual_exit_trigger_clip_s": 6.5,
+      "full_exit_4fps_s": 13.75,
+      "entry": "下中偏左",
       "exit": "右",
-      "note": "【走失现场 & 报警起点】片内 2 秒（共同 00:08）T 与母亲 G 从左侧入画；片内 4 秒 G 停在左侧服装店促销架前转身挑衣，片内 5 秒（共同 00:11）T 独自向右跑向中庭东侧，片内 9 秒（共同 00:15）从画面右侧触边出画；G 仍在原地未察觉。"
+      "exit_mode": "edge_3pct",
+      "note": "走失发生点与报警起查起点：4fps 有效框 7.50–13.75s（片内 0.50–6.75s），7.50s 下入画触边被 3.1 过滤；10.00s（片内 3.00s）母亲 G 停在促销台前挑衣，11.00s（片内 4.00s）男童 T 分离独自以 1.43 m/s 跑向东侧，13.50s（片内 6.50s）右缘触边触发出口，24fps 有效框末帧 13.833s（片内 6.833s），13.958s（片内 6.958s）余 1 点，14.000s（片内 7.000s）起彻底出画；片内 7.000–10.000s 母亲 G 严格单独留场满 3.000s（72/24 帧）。"
     },
     {
       "camera": "m03",
@@ -125,13 +274,29 @@
       "floor": "1F",
       "identity": "target",
       "companions": [],
-      "start_s": 16,
-      "end_s": 22,
-      "clip_start_s": 2,
-      "clip_end_s": 8,
+      "start_s": 15.25,
+      "end_s": 22.5,
+      "clip_start_s": 0.25,
+      "clip_end_s": 7.5,
+      "first_edge_contact_3pct": {
+        "common_s": 15.25,
+        "clip_s": 0.25,
+        "sides": "L",
+        "bbox_norm": [
+          0.0,
+          0.739,
+          0.075,
+          0.965
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 22.0,
+      "actual_exit_trigger_clip_s": 7.0,
+      "full_exit_4fps_s": 22.5,
       "entry": "左",
       "exit": "右",
-      "note": "片内 2 秒（共同 00:16）男童 T 独自从左侧入画穿越中庭东侧，片内 5–8 秒（共同 00:19–00:22）进入与 M04 共视的扶梯前平台，片内 8 秒（共同 00:22）从右侧触边出画。"
+      "exit_mode": "edge_3pct",
+      "note": "4fps 有效框单段连续 15.25–22.50s（片内 0.25–7.50s，无服务台中段割裂），15.25s 左入画触边与 15.50s 底边均被 3.1 previous is False 过滤，15.75s 进入画面内部后以 1.35–1.38 m/s 穿过中庭东侧并与 M04 原片共视（4fps 19.00–22.50s）；22.00s（片内 7.00s）触右 3% 边触发出口并排队检索 M04 与 M05，片内 7.50s（22.50s）4fps 仍有有效框（24fps 有效框末帧 22.667s，22.792s 余 1 点，22.833s 起彻底出画）。"
     },
     {
       "camera": "m04",
@@ -139,13 +304,29 @@
       "floor": "1F",
       "identity": "target",
       "companions": [],
-      "start_s": 19,
-      "end_s": 25,
-      "clip_start_s": 1,
-      "clip_end_s": 7,
-      "entry": "右",
-      "exit": "左",
-      "note": "【共视重叠 + 跨楼层起点】片内 1 秒（共同 00:19）T 从右侧（与 M03 相对视角）步入共视平台，00:19–00:22 与 M03 同步拍到 T；片内 5 秒踏上向南上行的自动扶梯，片内 7 秒（共同 00:25）随扶梯从左侧触边出画上往 2F。"
+      "start_s": 19.0,
+      "end_s": 25.5,
+      "clip_start_s": 1.0,
+      "clip_end_s": 7.5,
+      "first_edge_contact_3pct": {
+        "common_s": 19.0,
+        "clip_s": 1.0,
+        "sides": "B",
+        "bbox_norm": [
+          0.192,
+          0.908,
+          0.276,
+          0.977
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 24.75,
+      "actual_exit_trigger_clip_s": 6.75,
+      "full_exit_4fps_s": 25.5,
+      "entry": "下中偏左",
+      "exit": "右",
+      "exit_mode": "edge_3pct",
+      "note": "原片 4fps 可见 19.00–25.50s（片内 1.00–7.50s，与 M03 原片共视 19.00–22.50s，干扰童 D 零串镜）；3.1 检索于 M03 出口触发 22.00s 起查本路即命中（检索段 22.00–25.50s）；23.00s 绕过扶梯左护柱正中踏上上行扶梯，24.75s（片内 6.75s）触右 3% 边触发出口，4fps 末帧 25.50s（24fps 25.625s）。物理扶梯全程 14.0s（含中段盲区 12.0s），4fps 采样至 M07 首帧 36.25s 间隔 10.75s（触边至 M07 首帧 11.50s）。"
     },
     {
       "camera": "m05",
@@ -153,13 +334,29 @@
       "floor": "1F",
       "identity": "decoy",
       "companions": [],
-      "start_s": 23,
-      "end_s": 28,
-      "clip_start_s": 3,
-      "clip_end_s": 8,
+      "start_s": 22.5,
+      "end_s": 28.25,
+      "clip_start_s": 2.5,
+      "clip_end_s": 8.25,
+      "first_edge_contact_3pct": {
+        "common_s": 22.5,
+        "clip_s": 2.5,
+        "sides": "R",
+        "bbox_norm": [
+          0.931,
+          0.575,
+          0.998,
+          0.751
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 27.75,
+      "actual_exit_trigger_clip_s": 7.75,
+      "full_exit_4fps_s": 28.25,
       "entry": "右",
       "exit": "左",
-      "note": "【相似衣着干扰】片内 3 秒（共同 00:23）干扰男童 D（同款亮黄外套+深蓝裤，但背黑色斜挎包、穿黑鞋）从右侧入画，片内 8 秒（共同 00:28）从左侧触边走向地铁连廊出口。无真目标 T，用于验证 3.1 相似衣着排查与人工排除。"
+      "exit_mode": "edge_3pct",
+      "note": "相似衣着干扰男童 D（亮黄外套+深蓝裤，但背黑色斜挎小包、穿黑色运动鞋，无红色双肩包）：沿东通道南侧（Y=-1.2，M04 视野外）自西向东行进，监控视角为右入左出——4fps 有效框 22.50–28.25s（片内 2.50–8.25s），27.75s（片内 7.75s）触及左侧 3% 边触发出口，24fps 有效框末帧 28.292s，28.500s 仍余 1 个采样点，28.542s（片内 8.542s）起彻底出画全空，片尾全空 35/24 帧约 1.458s。与 M04 检索段严格重叠构成并行分支，人工核对背包与鞋色排除后收敛。"
     },
     {
       "camera": "m07",
@@ -167,13 +364,29 @@
       "floor": "2F",
       "identity": "target",
       "companions": [],
-      "start_s": 37,
-      "end_s": 42,
-      "clip_start_s": 2,
-      "clip_end_s": 7,
-      "entry": "右",
-      "exit": "左",
-      "note": "【跨楼层落点】距离开 M04 经过 12 秒扶梯运行，片内 2 秒（共同 00:37）男童 T 从右侧扶梯到达口走出，沿平台转向西侧，片内 7 秒（共同 00:42）从画面左侧触边出画进入 2F 南回廊。"
+      "start_s": 36.25,
+      "end_s": 43.0,
+      "clip_start_s": 1.25,
+      "clip_end_s": 8.0,
+      "first_edge_contact_3pct": {
+        "common_s": 36.25,
+        "clip_s": 1.25,
+        "sides": "L+B",
+        "bbox_norm": [
+          0.001,
+          0.844,
+          0.032,
+          0.978
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 42.75,
+      "actual_exit_trigger_clip_s": 7.75,
+      "full_exit_4fps_s": 43.0,
+      "entry": "左",
+      "exit": "右",
+      "exit_mode": "edge_3pct",
+      "note": "跨楼层落点：物理扶梯全程 14.0s（含中段盲区 12.0s），4fps 于 36.25s（片内 1.25s，距 M04 末帧间隔 10.75s / 距 M04 触边 11.50s）从左侧扶梯口入画（36.25s 入画触边被 3.1 过滤），沿 2F 平台绕出护柱后转向南回廊，42.75s（片内 7.75s）触右 3% 边触发出口，4fps 末帧 43.00s（24fps 43.125s）。"
     },
     {
       "camera": "m08",
@@ -181,13 +394,29 @@
       "floor": "2F",
       "identity": "target",
       "companions": [],
-      "start_s": 43,
-      "end_s": 49,
-      "clip_start_s": 2,
-      "clip_end_s": 8,
+      "start_s": 43.25,
+      "end_s": 50.75,
+      "clip_start_s": 1.25,
+      "clip_end_s": 8.75,
+      "first_edge_contact_3pct": {
+        "common_s": 43.25,
+        "clip_s": 1.25,
+        "sides": "L",
+        "bbox_norm": [
+          0.002,
+          0.792,
+          0.049,
+          0.892
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 50.75,
+      "actual_exit_trigger_clip_s": 8.75,
+      "full_exit_4fps_s": 50.75,
       "entry": "左",
-      "exit": "右",
-      "note": "【遮挡出画测试】片内 2 秒（共同 00:43）男童 T 从左侧入画向西步行；片内 5–6 秒（共同 00:46–00:47）经过回廊立柱并与迎面成年路人错身被短暂遮挡约 1 秒；随后重新清晰可见，片内 8 秒（共同 00:49）从画面右侧触边出画。"
+      "exit": "右侧近边柱后遮挡消失（不触3%边、不重现）",
+      "exit_mode": "occluded_exit",
+      "note": "边缘遮挡出画验证：4fps 可见 43.25–50.75s（片内 1.25–8.75s，43.25s 左入画触边被 3.1 过滤）；末帧 50.75s 框右缘 x2=0.926（距右缘 0.074 <= 0.12，未直接触 3% 边），随后被前景结构石材立柱完全遮挡并沿柱后出视野、至片尾 52.00s 不再重现，触发 3.1 occluded_exit 并打开 M09。"
     },
     {
       "camera": "m09",
@@ -195,13 +424,29 @@
       "floor": "2F",
       "identity": "target",
       "companions": [],
-      "start_s": 50,
-      "end_s": 55,
-      "clip_start_s": 2,
-      "clip_end_s": 7,
+      "start_s": 54.25,
+      "end_s": 59.25,
+      "clip_start_s": 2.25,
+      "clip_end_s": 7.25,
+      "first_edge_contact_3pct": {
+        "common_s": 54.25,
+        "clip_s": 2.25,
+        "sides": "L",
+        "bbox_norm": [
+          0.002,
+          0.789,
+          0.082,
+          0.957
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 58.75,
+      "actual_exit_trigger_clip_s": 6.75,
+      "full_exit_4fps_s": 59.25,
       "entry": "左",
       "exit": "右",
-      "note": "【2F并行分支点】片内 2 秒（共同 00:50）男童 T 从近景左下/左侧入画，经过西直梯厅岔口未拐入直梯，继续向北偏右走向卫生间通道口，片内 7 秒（共同 00:55）从画面右侧/右上触边出画。"
+      "exit_mode": "edge_3pct",
+      "note": "2F 分支点：4fps 可见 54.25–59.25s（片内 2.25–7.25s，54.25s 左入画触边被 3.1 过滤），沿西回廊直行经过西直梯厅岔口未拐入，58.75s（片内 6.75s）触右 3% 边触发出口并排队检索 M10 与 M11，4fps 末帧 59.25s（24fps 59.375s）。"
     },
     {
       "camera": "m10",
@@ -209,13 +454,29 @@
       "floor": "2F",
       "identity": "target",
       "companions": [],
-      "start_s": 56,
-      "end_s": 60,
-      "clip_start_s": 2,
-      "clip_end_s": 6,
+      "start_s": 65.75,
+      "end_s": 71.25,
+      "clip_start_s": 1.75,
+      "clip_end_s": 7.25,
+      "first_edge_contact_3pct": {
+        "common_s": 71.0,
+        "clip_s": 7.0,
+        "sides": "R",
+        "bbox_norm": [
+          0.868,
+          0.449,
+          0.97,
+          0.672
+        ],
+        "filtered_as_entry": false
+      },
+      "actual_exit_trigger_s": 71.0,
+      "actual_exit_trigger_clip_s": 7.0,
+      "full_exit_4fps_s": 71.25,
       "entry": "左",
       "exit": "右",
-      "note": "【进入长时间盲区】片内 2 秒（共同 00:56）男童 T 从左侧入画走入卫生间通道，片内 6 秒（共同 01:00）从右侧拐入无监控饮水/母婴休息区盲区，此后在盲区停留约 75 秒。"
+      "exit_mode": "edge_3pct",
+      "note": "进入 2F 北侧盲区：4fps 可见 65.75–71.25s（片内 1.75–7.25s，入画首帧已在画面内部），71.00s（片内 7.00s）首次触右 3% 边并直接触发出口，4fps 末帧 71.25s（24fps 71.292s），随后沿 Y=9.25 绕过中置隔墙进入无监控休息区（剧情盲区 75.0s；4fps 末帧至 M12 首帧 146.50s 间隔 75.25s，触边至 M12 首帧 75.50s）。"
     },
     {
       "camera": "m12",
@@ -223,13 +484,29 @@
       "floor": "2F",
       "identity": "target",
       "companions": [],
-      "start_s": 135,
-      "end_s": 140,
-      "clip_start_s": 2,
-      "clip_end_s": 7,
+      "start_s": 146.5,
+      "end_s": 152.25,
+      "clip_start_s": 2.5,
+      "clip_end_s": 8.25,
+      "first_edge_contact_3pct": {
+        "common_s": 146.5,
+        "clip_s": 2.5,
+        "sides": "L",
+        "bbox_norm": [
+          0.001,
+          0.719,
+          0.068,
+          0.847
+        ],
+        "filtered_as_entry": true
+      },
+      "actual_exit_trigger_s": 151.75,
+      "actual_exit_trigger_clip_s": 7.75,
+      "full_exit_4fps_s": 152.25,
       "entry": "左",
       "exit": "右",
-      "note": "【75秒长间隔重现 + 触边无邻居终点】在盲区消失 75 秒后，片内 2 秒（共同 02:15）男童 T 从左侧连廊口重新出现，快步走向右侧儿童游乐区彩色拱门，片内 7 秒（共同 02:20）从右侧触边进入游乐区。M12 无出向邻居，3.1 报告触边无邻居，最后出现锁定为 M12（10:02:20）。"
+      "exit_mode": "edge_3pct",
+      "note": "盲区重现与无邻居终点：剧情盲区 75.0s 后（4fps 采样间隔 M10 末帧 71.25s → M12 首帧 146.50s 为 75.25s），4fps 可见 146.50–152.25s（片内 2.50–8.25s，146.50s 左入画触边被 3.1 过滤），151.75s（片内 7.75s）触右 3% 边进入无监控儿童游乐区，4fps 末帧 152.25s（24fps 152.250s）；M12 出向邻接为空，最后出现锁定为 M12@152.25s（10:02:32.25）。"
     }
   ],
   "status": "planned"
