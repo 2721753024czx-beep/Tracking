@@ -1,5 +1,16 @@
 # 更新记录
 
+## 2026-12-21 · Tracking 3.1 Stitch V3 原型与前后端重构
+
+- **Stitch V3 四屏原型**：在 Stitch 项目新增 4 张 1440×960 深色指挥台审阅稿（工作台全程与分支、单人参考裁图弹层、片段核对与遮挡接力、双层 12 路拓扑管理），保留全部历史节点；导出 HTML/PNG 留存本地 `3.1/prototype/v31-*-v3.{html,png}`，不随公开仓库提交。
+- **3.1 后端 P0/P1 安全与契约加固（`3.1/server.py`、`3.1/search.py`、`3.1/vision.py`、`3.1/tests/test_search.py`）**：
+  - `GET/POST /api/cameras` 增加 `ETag`/`If-Match` 乐观锁（失配返回 `409 CAMERAS_CONFLICT`），补充派生字段 `media_duration_s` / `source_kind`，拒绝单机位同时配置本地录像与 RTSP 流；`POST /api/upload` 校验真实可解码 MP4 并清理非法临时文件。
+  - `GET /api/job/<id>` 支持 `?view=summary` 轻量轮询，返回精确 `coverage`、`progress`（`active_camera_id`/`scanned_count`/`queued_count`）及 `last_ids`/`last_confirmed_ids`/`last_pending_ids`；`POST /api/review` 强制整数 `expected_revision`（缺失 `428 REVISION_REQUIRED`，陈旧 `409 REVISION_CONFLICT`）。
+  - 加固搜索最小堆调度、二次重扫遮挡撤销下游剪枝、PTS 异常与同机位 ID 换人防护；新增服务契约与并发回归测试，3.1 全量测试扩展至 24/24 通过。
+- **3.1 本地前端 V3 重构与浏览器验收（`3.1/static/{index.html,style.css,app.js}`）**：
+  - 落地双入口深色指挥台布局、基于 `media_duration_s` 并集的整段默认查询窗、单人参考图裁图弹层（横宽比 `>= 1.25` 的 4:3/宽图双视图默认框选左半区并提示）、两级时间轴（总览 + `nodes` 分组 + 遮挡菱形 + 断轴区间）、分段核对与双层有向拓扑编辑。
+  - 通过 `node --check`、4:3/方图/竖图裁框阈值断言、24/24 Python 回归与 `1440×960` 商场 12 路离线工作区浏览器端到端验收。明确合成验证不等同真实实拍泛化，任务与审核状态仍存内存未持久化。
+
 ## 3.1
 
 - 更新两层商场 12 路离线 Blender 全链本地验证结论与能力边界（`README.md`、`CHANGELOG.md`；不改动代码，全部视频、图片与本地报告留存 `local/` 不上传）：1）监控裁图跨镜（`M01`/`M02` 起点，`0.55`/`0.65` 双阈值）12 路无桥接拓扑 100% 贯通（含跨楼层、`M08` 石柱遮挡接力、76.5s 盲区接力、空场零误报及排除干扰后收敛至 `M12` 终点），Web API 冒烟通过；2）如实记录独立 2D 写实参考图对 3D Blender 角色存在 `0.18–0.28` 跨域分差（`0.55` 单人裁图贯通至 `M09` / 原图至 `M10`，`0.65` 从 `M02` 贯通至 `M04`）；3）明确离线合成验证不等同真实复杂商场泛化，真实实拍监控与浏览端全交互仍待实景另验，且 Web 页面默认查询窗口为起始时间后 60 秒、查长跨度链路需手动调大结束时间。
