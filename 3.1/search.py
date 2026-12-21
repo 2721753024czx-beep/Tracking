@@ -2,20 +2,91 @@
 
 from collections import deque
 
+CLIP_GAP = 2.5
 
-def merge_clips(clips, gap=2.5):
+
+def _dedup_boxes(boxes):
+    by_time = {}
+    for box in sorted(boxes, key=lambda item: item[0]):
+        key = round(float(box[0]), 3)
+        existing = by_time.get(key)
+        if existing is None or (len(existing) > 5 and existing[5] is None and len(box) > 5 and box[5] is not None):
+            by_time[key] = box
+    return [by_time[key] for key in sorted(by_time)]
+
+
+def _dedup_samples(samples):
+    by_time = {}
+    for sample in sorted(samples, key=lambda item: item['time'] if isinstance(item, dict) else item):
+        at = sample['time'] if isinstance(sample, dict) else sample
+        key = round(float(at), 3)
+        by_time.setdefault(key, sample)
+    return [by_time[key] for key in sorted(by_time)]
+
+
+def _dedup_alerts(alerts):
+    seen = {}
+    for alert in sorted(alerts, key=lambda item: item['time']):
+        key = (round(float(alert['time']), 3), tuple(alert.get('targets', ())))
+        seen.setdefault(key, alert)
+    return [seen[key] for key in sorted(seen, key=lambda item: (item[0], item[1]))]
+
+
+def merge_clips(clips, gap=CLIP_GAP):
     merged = {}
-    for clip in sorted(clips, key=lambda item: item['start']):
+    for clip in sorted(clips, key=lambda item: (item['start'], item.get('end', item['start']))):
         chain = merged.setdefault((clip['camera'], clip['media']), [])
         if chain and clip['start'] - chain[-1]['end'] <= gap:
             current = chain[-1]
+            cur_edge = current.get('edge')
+            cur_kind = current.get('edge_kind')
+            new_edge = clip.get('edge')
+            new_kind = clip.get('edge_kind')
+            cur_alerts = list(current.get('alerts', []))
+            new_alerts = list(clip.get('alerts', []))
+
+            # If the earlier segment ended with an inferred occluded exit and the target
+            # reappears later in the same camera within the merge window, revoke the
+            # pseudo-occluded exit and adopt the later segment's real exit (if any).
+            if cur_edge is not None and cur_kind == 'occluded' and clip['end'] > cur_edge:
+                revoked_key = round(float(cur_edge), 3)
+                cur_alerts = [a for a in cur_alerts if round(float(a['time']), 3) != revoked_key]
+                current['edge'] = None
+                current.pop('edge_kind', None)
+                cur_edge, cur_kind = None, None
+
+            if new_edge is not None:
+                if cur_edge is None:
+                    current['edge'] = new_edge
+                    if new_kind is not None:
+                        current['edge_kind'] = new_kind
+                    else:
+                        current.pop('edge_kind', None)
+                elif cur_kind == 'occluded' and new_kind != 'occluded':
+                    # A real edge contact overrides an inferred occluded exit.
+                    revoked_key = round(float(cur_edge), 3)
+                    cur_alerts = [a for a in cur_alerts if round(float(a['time']), 3) != revoked_key]
+                    current['edge'] = new_edge
+                    current.pop('edge_kind', None)
+                elif (cur_kind == new_kind) and new_edge < cur_edge:
+                    current['edge'] = new_edge
+
             current['end'] = max(current['end'], clip['end'])
             current['score'] = max(current['score'], clip['score'])
-            current['samples'] = current['samples'] + clip['samples']
-            current['boxes'] = current.get('boxes', []) + clip.get('boxes', [])
-            current['alerts'] = current.get('alerts', []) + clip.get('alerts', [])
+            if 'seek' in current and 'seek' in clip:
+                current['seek'] = min(current['seek'], clip['seek'])
+            current['samples'] = _dedup_samples(current.get('samples', []) + clip.get('samples', []))
+            current['boxes'] = _dedup_boxes(current.get('boxes', []) + clip.get('boxes', []))
+            current['alerts'] = _dedup_alerts(cur_alerts + new_alerts)
         else:
-            chain.append(dict(clip))
+            item = dict(clip)
+            if 'samples' in item:
+                item['samples'] = _dedup_samples(item['samples'])
+            if 'boxes' in item:
+                item['boxes'] = _dedup_boxes(item['boxes'])
+            if 'alerts' in item:
+                item['alerts'] = _dedup_alerts(item['alerts'])
+            chain.append(item)
     return sorted((clip for chain in merged.values() for clip in chain), key=lambda clip: clip['start'])
 
 

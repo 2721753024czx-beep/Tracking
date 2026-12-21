@@ -1,6 +1,6 @@
 import unittest
 
-from search import edge, follow, infer_occluded_exits, merge_clips, occluded_exit, timeline
+from search import CLIP_GAP, edge, follow, infer_occluded_exits, merge_clips, occluded_exit, timeline
 
 
 class SearchTests(unittest.TestCase):
@@ -146,6 +146,94 @@ class SearchTests(unittest.TestCase):
             [2.0, 0.09, 0.30, 0.19, 0.70, 1],
         ]
         self.assertFalse(occluded_exit(entering))
+
+    def test_merge_preserves_later_edge_and_does_not_mutate_inputs(self):
+        cameras = {'A': dict(name='A', neighbors=['B']), 'B': dict(name='B', neighbors=[])}
+        for kind in (None, 'occluded'):
+            with self.subTest(kind=kind):
+                calls = []
+
+                def scan(camera, start, end, reference):
+                    calls.append((camera, start))
+                    if camera == 'A':
+                        yield dict(start=0.0, end=1.0, media='a', samples=[], boxes=[], score=0.9, edge=None)
+                        later = dict(start=3.25, end=4.0, media='a', samples=[], boxes=[], score=0.8, edge=4.0)
+                        if kind:
+                            later['edge_kind'] = kind
+                        yield later
+
+                clips = follow(cameras, 'A', 0, 10, None, scan, lambda *_: None)
+                merged, = merge_clips(clips)
+                self.assertEqual(calls, [('A', 0), ('B', 4.0)])
+                self.assertEqual(merged['edge'], 4.0)
+                self.assertEqual(merged.get('edge_kind'), kind)
+                self.assertEqual(merged['alerts'], [dict(time=4.0, targets=['B'])])
+                self.assertIsNone(clips[0]['edge'])
+
+    def test_merge_revokes_pseudo_occluded_exit_on_reappearance(self):
+        earlier = dict(
+            id='0', camera='M04', name='M04', media='m04',
+            start=2.0, end=5.25, seek=2.0, score=0.88,
+            edge=5.25, edge_kind='occluded',
+            samples=[dict(time=2.0, image='a'), dict(time=5.0, image='b')],
+            boxes=[[5.0, 0.71, 0.41, 0.77, 0.61, 4], [5.25, 0.75, 0.42, 0.80, 0.54, 4]],
+            alerts=[dict(time=5.25, targets=[])],
+        )
+        later = dict(
+            id='1', camera='M04', name='M04', media='m04',
+            start=6.0, end=7.25, seek=6.0, score=0.72,
+            edge=6.75,
+            samples=[dict(time=6.0, image='c')],
+            boxes=[[6.0, 0.82, 0.47, 0.89, 0.73, None], [6.75, 0.89, 0.45, 0.97, 0.75, 6]],
+            alerts=[dict(time=6.75, targets=[])],
+        )
+        merged, = merge_clips([earlier, later])
+        self.assertEqual(merged['start'], 2.0)
+        self.assertEqual(merged['end'], 7.25)
+        self.assertEqual(merged['edge'], 6.75)
+        self.assertNotIn('edge_kind', merged)
+        self.assertEqual(merged['alerts'], [dict(time=6.75, targets=[])])
+
+        # If target reappears and stays visible without any later edge, pseudo-occluded alert is cleared.
+        later_no_edge = dict(later, edge=None, alerts=[])
+        merged_no_edge, = merge_clips([earlier, later_no_edge])
+        self.assertIsNone(merged_no_edge['edge'])
+        self.assertNotIn('edge_kind', merged_no_edge)
+        self.assertEqual(merged_no_edge['alerts'], [])
+
+    def test_merge_deduplicates_and_sorts_overlapping_rescan(self):
+        first = dict(
+            id='0', camera='A', name='A', media='a',
+            start=2.0, end=6.0, seek=2.0, score=0.80, edge=5.5,
+            samples=[dict(time=4.0, image='s4'), dict(time=2.0, image='s2')],
+            boxes=[
+                [4.0, 0.4, 0.3, 0.5, 0.7, None],
+                [2.0, 0.2, 0.3, 0.3, 0.7, 1],
+                [5.5, 0.9, 0.3, 0.99, 0.7, 1],
+            ],
+            alerts=[dict(time=5.5, targets=['B']), dict(time=5.5, targets=['B'])],
+        )
+        overlap = dict(
+            id='1', camera='A', name='A', media='a',
+            start=1.0, end=5.5, seek=1.0, score=0.90, edge=5.0,
+            samples=[dict(time=2.0, image='s2-dup'), dict(time=1.0, image='s1')],
+            boxes=[
+                [1.0, 0.1, 0.3, 0.2, 0.7, 1],
+                [4.0, 0.4, 0.3, 0.5, 0.7, 1],
+            ],
+            alerts=[dict(time=5.0, targets=['B'])],
+        )
+        merged, = merge_clips([first, overlap])
+        self.assertEqual(merged['start'], 1.0)
+        self.assertEqual(merged['end'], 6.0)
+        self.assertEqual(merged['seek'], 1.0)
+        self.assertEqual(merged['edge'], 5.0)
+        self.assertEqual([b[0] for b in merged['boxes']], [1.0, 2.0, 4.0, 5.5])
+        # Duplicate timestamp 4.0 prefers confirmed track_id over None.
+        self.assertEqual(merged['boxes'][2][5], 1)
+        self.assertEqual([s['time'] for s in merged['samples']], [1.0, 2.0, 4.0])
+        self.assertEqual([a['time'] for a in merged['alerts']], [5.0, 5.5])
+        self.assertEqual(CLIP_GAP, 2.5)
 
 
 if __name__ == '__main__':
