@@ -93,13 +93,29 @@ def _merge_group(group):
         base['boxes'] = _dedup_boxes([b for clip in group for b in clip.get('boxes', ())])
     if any('alerts' in clip for clip in group) or alerts:
         base['alerts'] = alerts
+
+    ranked_group = sorted(group, key=lambda item: float(item.get('score', -1.0)), reverse=True)
+    best_feat = next((clip['_feature'] for clip in ranked_group if clip.get('_feature')), None)
+    if best_feat is not None:
+        base['_feature'] = list(best_feat)
+    merged_protos = []
+    for clip in ranked_group:
+        for proto in clip.get('_prototypes') or ():
+            if proto and all(proto != existing for existing in merged_protos):
+                merged_protos.append(list(proto))
+                if len(merged_protos) >= 3:
+                    break
+        if len(merged_protos) >= 3:
+            break
+    if merged_protos:
+        base['_prototypes'] = merged_protos
     return base
 
 
 def merge_clips(clips, gap=CLIP_GAP):
     grouped = {}
     for clip in sorted(clips, key=lambda item: (item['start'], item.get('end', item['start']))):
-        chains = grouped.setdefault((clip['camera'], clip.get('media')), [])
+        chains = grouped.setdefault((clip['camera'], clip.get('media'), clip.get('person_slot')), [])
         if chains and clip['start'] - chains[-1]['end'] <= gap:
             chains[-1]['items'].append(clip)
             chains[-1]['end'] = max(chains[-1]['end'], clip['end'])
@@ -158,14 +174,18 @@ def occluded_exit(boxes, near_margin=0.12, approach_margin=0.30, min_speed=0.06,
 def infer_occluded_exits(clips, scan_end=None, vanish_gap=0.5):
     if not clips:
         return clips
-    last = clips[-1]
-    if last.get('edge') is not None:
-        return clips
-    if scan_end is not None and scan_end - last['end'] < vanish_gap:
-        return clips
-    if occluded_exit(last.get('boxes', [])):
-        last['edge'] = last['end']
-        last['edge_kind'] = 'occluded'
+    by_slot = {}
+    for clip in clips:
+        by_slot.setdefault(clip.get('person_slot'), []).append(clip)
+    for group in by_slot.values():
+        last = group[-1]
+        if last.get('edge') is not None:
+            continue
+        if scan_end is not None and scan_end - last['end'] < vanish_gap:
+            continue
+        if occluded_exit(last.get('boxes', [])):
+            last['edge'] = last['end']
+            last['edge_kind'] = 'occluded'
     return clips
 
 

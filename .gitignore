@@ -60,6 +60,8 @@
 **/*.pth
 **/*.pt
 **/*.onnx
+**/*.npz
+**/*.npy
 **/.DS_Store
 
 # Tracking 3.1 public application files (runtime data and evidence stay local).
@@ -79,6 +81,21 @@
 !/3.1/prototype/能力清单.md
 !/3.1/prototype/数据集盘点.md
 !/3.1/prototype/交互规格.md
+
+# Shared pure-NumPy algorithm core (no weights, caches, or tracking4/experiments).
+!/4.0/
+!/4.0/app/
+!/4.0/app/tracking_core/
+!/4.0/app/tracking_core/__init__.py
+!/4.0/app/tracking_core/types.py
+!/4.0/app/tracking_core/geometry.py
+!/4.0/app/tracking_core/tracking.py
+!/4.0/app/tracking_core/representation.py
+!/4.0/app/tracking_core/recovery.py
+!/4.0/app/tracking_core/feedback.py
+!/4.0/app/tracking_core/spacetime.py
+!/4.0/app/tests/
+!/4.0/app/tests/test_tracking_core.py
 
 # Fictional dataset tooling. Generated workspace assets remain local.
 !/数据集生成研究/

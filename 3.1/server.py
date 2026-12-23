@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import math
+import sys
 import threading
 import time
 import uuid
@@ -12,14 +13,25 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+ROOT = Path(__file__).resolve().parent
+for _extra_path in (str(ROOT.parent / '4.0' / 'app'), str(ROOT.parent / '3.0' / 'app')):
+    if _extra_path not in sys.path:
+        sys.path.insert(0, _extra_path)
+
 import cv2
 import numpy as np
 
 from search import TIME_EPS, follow, merge_clips, timeline
 from tracking3.server import make_handler
+from tracking_core import (
+    RERANK_FEEDBACK,
+    RERANK_NONE,
+    VALID_RERANK_MODES,
+    rerank_with_feedback,
+    select_feedback_observations,
+)
 from vision import Vision, probe_media, record
 
-ROOT = Path(__file__).resolve().parent
 MAX_JSON_BYTES = 12_000_000
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
@@ -159,7 +171,7 @@ def create_handler(
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     reid = reid or str(ROOT.parent / '3.0/app/models/osnet_x0_25_msmt17.pth')
-    vision_factory = vision_factory or (lambda: Vision(detector, reid))
+    vision_factory = vision_factory or (lambda: Vision(detector, reid, reid_cache_dir=data_dir / '.reid_cache'))
     record_fn = record_fn or record
     probe_fn = probe_fn or probe_media
     time_fn = time_fn or time.time
@@ -609,9 +621,19 @@ def create_handler(
 
             raw_clips = follow(setup, seed, start, end, ref, scan, append_log)
             final_clips = merge_clips(raw_clips)
+            clip_reps = {}
             for idx, clip in enumerate(final_clips):
                 clip['id'] = f'{job_id[:8]}-{idx:04d}'
                 clip['order'] = idx
+                raw_protos = clip.pop('_prototypes', None)
+                raw_feat = clip.pop('_feature', None)
+                if raw_protos or raw_feat:
+                    rep = {'id': clip['id'], 'prototype_aggregation': 'max'}
+                    if raw_protos:
+                        rep['prototypes'] = [list(p) for p in raw_protos]
+                    if raw_feat:
+                        rep['feature'] = list(raw_feat)
+                    clip_reps[clip['id']] = rep
                 cam_neighbors = [k for k in setup[clip['camera']].get('neighbors', ()) if k in setup]
                 occ_key = (
                     round(float(clip['edge']), 3)
@@ -626,8 +648,17 @@ def create_handler(
                         else 'direct'
                     )
 
+            ref_vec_arr = np.asarray(ref, dtype=np.float64)
+            query_vec_ro = None
+            if ref_vec_arr.ndim == 1 and ref_vec_arr.size > 0 and np.isfinite(ref_vec_arr).all():
+                ref_norm = float(np.linalg.norm(ref_vec_arr))
+                if ref_norm > 1e-12:
+                    query_vec_ro = tuple(float(v) for v in (ref_vec_arr / ref_norm))
+
             with lock:
                 job['clips'] = final_clips
+                job['_query_vec'] = query_vec_ro
+                job['_clip_reps'] = clip_reps
                 job['status'] = 'done'
                 job['coverage'] = [dict(cov_map[cid]) for cid in cov_order]
                 job['progress'] = {
@@ -708,6 +739,19 @@ def create_handler(
                     )
                 elif path.startswith('/api/job/'):
                     job_id = path.rsplit('/', 1)[-1]
+                    view = (query_params.get('view') or [''])[0]
+                    rerank_mode = RERANK_NONE
+                    if 'rerank' in query_params:
+                        raw_rerank = query_params.get('rerank') or []
+                        if len(raw_rerank) != 1 or raw_rerank[0] not in VALID_RERANK_MODES:
+                            raise ApiError(
+                                400,
+                                'INVALID_INPUT',
+                                'rerank 参数仅支持 none 或 feedback',
+                                field='rerank',
+                            )
+                        rerank_mode = raw_rerank[0]
+
                     with lock:
                         job = jobs.get(job_id)
                         if job is None:
@@ -725,13 +769,75 @@ def create_handler(
                             base['code'] = job['code']
                         if 'error' in job:
                             base['error'] = job['error']
-                        clips_copy = list(job['clips'])
+                        # Shallow-copy each clip per request to prevent concurrent mutation.
+                        clips_copy = [dict(c) for c in job['clips']]
                         reviews_copy = dict(job['reviews'])
+                        query_vec_ro = job.get('_query_vec')
+                        clip_reps_ro = job.get('_clip_reps') or {}
 
-                    view = (query_params.get('view') or [''])[0]
                     if view == 'summary':
                         self.output(base)
                         return
+
+                    for clip in clips_copy:
+                        orig_score = float(clip['score']) if 'score' in clip and _is_finite_number(clip['score']) else 0.0
+                        clip['appearance_score'] = orig_score
+                        clip['feedback_delta'] = 0.0
+
+                    pending_order = [
+                        c['id'] for c in clips_copy
+                        if reviews_copy.get(c['id'], 'pending') == 'pending'
+                    ]
+                    feedback_active = False
+
+                    if rerank_mode == RERANK_FEEDBACK and query_vec_ro is not None and clip_reps_ro:
+                        seed_camera = base['query'].get('camera')
+                        mapped_decisions = {}
+                        pos_seed_ids = set()
+                        obs_list = []
+                        for clip in clips_copy:
+                            cid = clip['id']
+                            dec = reviews_copy.get(cid, 'pending')
+                            mapped_status = 'rejected' if dec == 'excluded' else dec
+                            mapped_decisions[cid] = mapped_status
+                            if dec == 'confirmed' and clip.get('camera') == seed_camera:
+                                pos_seed_ids.add(cid)
+                            rep = clip_reps_ro.get(cid)
+                            if rep is not None:
+                                obs_list.append({**rep, 'status': mapped_status})
+
+                        if obs_list:
+                            pos_obs, neg_obs = select_feedback_observations(
+                                obs_list,
+                                mapped_decisions,
+                                seed_ids=pos_seed_ids,
+                            )
+                            if pos_obs or neg_obs:
+                                feedback_active = True
+                                breakdowns = rerank_with_feedback(
+                                    query_vec_ro,
+                                    obs_list,
+                                    pos_observations=pos_obs,
+                                    neg_observations=neg_obs,
+                                    seed_ids=pos_seed_ids,
+                                    mode=RERANK_FEEDBACK,
+                                    only_pending=True,
+                                )
+                                bd_by_id = {bd.observation_id: bd for bd in breakdowns}
+                                for clip in clips_copy:
+                                    cid = clip['id']
+                                    if reviews_copy.get(cid, 'pending') == 'pending' and cid in bd_by_id:
+                                        bd = bd_by_id[cid]
+                                        clip['appearance_score'] = float(clip['score'])
+                                        clip['feedback_delta'] = float(bd.score - bd.appearance_score)
+                                        clip['score'] = float(bd.score)
+                                ranked_pending = [
+                                    bd.observation_id for bd in breakdowns
+                                    if reviews_copy.get(bd.observation_id, 'pending') == 'pending'
+                                ]
+                                ranked_set = set(ranked_pending)
+                                tail_pending = [cid for cid in pending_order if cid not in ranked_set]
+                                pending_order = ranked_pending + tail_pending
 
                     tl = timeline(clips_copy, reviews_copy)
                     accepted = [c for c in clips_copy if reviews_copy.get(c['id']) != 'excluded']
@@ -746,6 +852,9 @@ def create_handler(
                         'last_ids': _latest_ids(accepted),
                         'last_confirmed_ids': _latest_ids(confirmed),
                         'last_pending_ids': _latest_ids(pending),
+                        'rerank_mode': rerank_mode,
+                        'feedback_active': feedback_active,
+                        'pending_order': pending_order,
                     }
                     self.output(payload)
                 elif path.startswith('/video/'):

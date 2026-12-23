@@ -960,6 +960,46 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   flex-wrap: wrap;
 }
 
+.queue-rerank-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(15, 25, 38, 0.55);
+  font-size: 12px;
+}
+
+.rerank-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+}
+
+.rerank-toggle input {
+  margin: 0;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.rerank-delta {
+  margin-left: 6px;
+  font-size: 11px;
+}
+
+.rerank-delta.pos {
+  color: var(--green);
+}
+
+.rerank-delta.neg {
+  color: var(--amber);
+}
+
 .chip {
   height: 26px;
   padding: 0 9px;

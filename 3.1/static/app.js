@@ -184,6 +184,8 @@ const state = {
   mediaReady: false,
   clipCamFilter: '',
   clipStateFilter: 'all',   // 'all' | 'pending' | 'confirmed' | 'excluded'
+  rerankMode: 'none',       // 'none' | 'feedback' (默认关闭，切换任务自动复位)
+  rerankReqSeq: 0,
   expandedBreaks: new Set(),
 
   // 摄像头管理草稿
@@ -1772,6 +1774,9 @@ $('searchForm').addEventListener('submit', async e => {
   state.selectedClipId = null;
   state.inspectMode = false;
   state.lastReviewFeedback = null;
+  state.rerankMode = 'none';
+  state.rerankReqSeq++;
+  syncRerankToggleUI();
   state.expandedBreaks.clear();
   state.summaryFailCount = 0;
   state.fullSnapshotFailCount = 0;
@@ -1841,6 +1846,9 @@ function attachToJob(jobId) {
   state.selectedClipId = null;
   state.inspectMode = false;
   state.lastReviewFeedback = null;
+  state.rerankMode = 'none';
+  state.rerankReqSeq++;
+  syncRerankToggleUI();
   state.summaryFailCount = 0;
   state.fullSnapshotFailCount = 0;
   state.runningStartMs = Date.now();
@@ -1995,8 +2003,12 @@ async function pollFullSnapshot(jobId, myGen, autoOpenClip = true, hydrateQuery 
 }
 
 async function fetchFullSnapshot(jobId, myGen, autoOpenClip = false, hydrateQuery = false) {
-  const full = await api(`/api/job/${jobId}`, undefined, { timeoutMs: 20000 });
+  const requestedMode = state.rerankMode === 'feedback' ? 'feedback' : 'none';
+  const reqSeq = ++state.rerankReqSeq;
+  const querySuffix = requestedMode === 'feedback' ? '?rerank=feedback' : '';
+  const full = await api(`/api/job/${jobId}${querySuffix}`, undefined, { timeoutMs: 20000 });
   if (myGen !== state.jobGen || jobId !== state.activeJobId) return null;
+  if (reqSeq !== state.rerankReqSeq || requestedMode !== state.rerankMode) return null;
   if (full.id && full.id !== jobId) {
     throw new ApiClientError(0, 'INVALID_RESPONSE', '服务端返回了不匹配的任务快照');
   }
@@ -2494,11 +2506,56 @@ for (const chip of $('queueStateTabs').querySelectorAll('.chip')) {
   });
 }
 
+function syncRerankToggleUI() {
+  const toggle = $('rerankFeedbackToggle');
+  const hint = $('rerankStatusHint');
+  if (!toggle || !hint) return;
+  const enabled = state.rerankMode === 'feedback';
+  toggle.checked = enabled;
+  const snap = state.snapshot;
+  toggle.disabled = !snap || snap.status !== 'done';
+  if (!enabled) {
+    hint.textContent = '默认时间序';
+    hint.className = 'micro muted tabular-nums';
+  } else if (snap && snap.rerank_mode === 'feedback' && snap.feedback_active) {
+    hint.textContent = '待核对已按反馈重排';
+    hint.className = 'micro cyan tabular-nums';
+  } else {
+    hint.textContent = '已开启 · 待跨镜确认/排除';
+    hint.className = 'micro muted tabular-nums';
+  }
+}
+
+$('rerankFeedbackToggle').addEventListener('change', async e => {
+  const nextMode = e.target.checked ? 'feedback' : 'none';
+  state.rerankMode = nextMode;
+  syncRerankToggleUI();
+  if (!state.activeJobId || !state.snapshot || state.snapshot.status !== 'done') {
+    renderQueue();
+    return;
+  }
+  if (nextMode === 'none') {
+    // 立即按 snap.clips 原始时间序还原队列，避免请求返回前出现瞬态序不一致
+    renderQueue();
+  }
+  const jobId = state.activeJobId;
+  const myGen = state.jobGen;
+  try {
+    await fetchFullSnapshot(jobId, myGen, false, false);
+  } catch (err) {
+    if (myGen === state.jobGen && jobId === state.activeJobId) {
+      showError(`切换反馈重排失败：${formatApiError(err)}`);
+      syncRerankToggleUI();
+    }
+  }
+});
+
 function renderQueue() {
   const list = $('queueList');
   const countsEl = $('queueCounts');
   const filterSel = $('clipCamFilter');
   list.replaceChildren();
+  syncRerankToggleUI();
 
   const snap = state.snapshot;
   if (!snap) {
@@ -2549,6 +2606,28 @@ function renderQueue() {
     return true;
   });
 
+  const rerankActive = (
+    state.rerankMode === 'feedback'
+    && snap.rerank_mode === 'feedback'
+    && Boolean(snap.feedback_active)
+    && Array.isArray(snap.pending_order)
+  );
+  if (rerankActive && filtered.length > 1) {
+    const orderMap = new Map(snap.pending_order.map((cid, idx) => [cid, idx]));
+    const origIdx = new Map(filtered.map((c, idx) => [c.id, idx]));
+    filtered.sort((a, b) => {
+      const aPend = (snap.reviews?.[a.id] || 'pending') === 'pending';
+      const bPend = (snap.reviews?.[b.id] || 'pending') === 'pending';
+      if (aPend !== bPend) return aPend ? -1 : 1;
+      if (aPend && bPend) {
+        const ra = orderMap.has(a.id) ? orderMap.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const rb = orderMap.has(b.id) ? orderMap.get(b.id) : Number.MAX_SAFE_INTEGER;
+        if (ra !== rb) return ra - rb;
+      }
+      return origIdx.get(a.id) - origIdx.get(b.id);
+    });
+  }
+
   if (!filtered.length) {
     el('div', { class: 'empty-box' }, snap.clips.length ? '当前筛选条件下无片段' : '本次查找未发现匹配片段', list);
     return;
@@ -2590,7 +2669,14 @@ function renderQueue() {
     el('span', { class: iconCls, title: st === 'confirmed' ? '已确认' : (st === 'excluded' ? '已排除' : '待核对') }, iconText, rowTop);
 
     const rowBot = el('div', { class: 'queue-row-bot' }, null, info);
-    el('span', { class: 'queue-time mono tabular-nums' }, fmtShortRange(clip.start, clip.end), rowBot);
+    const timeWrap = el('span', { class: 'queue-time mono tabular-nums' }, fmtShortRange(clip.start, clip.end), rowBot);
+    if (rerankActive && st === 'pending' && Number.isFinite(clip.feedback_delta) && Math.abs(clip.feedback_delta) >= 0.001) {
+      const sign = clip.feedback_delta > 0 ? '+' : '';
+      el('span', {
+        class: `rerank-delta mono tabular-nums ${clip.feedback_delta > 0 ? 'pos' : 'neg'}`,
+        title: `原始分 ${(Number.isFinite(clip.appearance_score) ? clip.appearance_score : clip.score).toFixed(3)}，反馈调整 ${sign}${clip.feedback_delta.toFixed(3)}`,
+      }, `${sign}${clip.feedback_delta.toFixed(3)}`, timeWrap);
+    }
 
     if (st === 'excluded') {
       const undoBtn = el('button', {

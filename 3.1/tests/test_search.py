@@ -1228,5 +1228,407 @@ class ServerContractAndConcurrencyTests(unittest.TestCase):
         return Path(self.data_dir) / f'{media_id}.mp4'
 
 
+class FusionCoreAndFeedbackTests(unittest.TestCase):
+    def test_31_sources_never_import_tracking4(self):
+        import ast
+        from pathlib import Path
+
+        root_31 = Path(__file__).resolve().parents[1]
+        for py_file in (root_31 / 'vision.py', root_31 / 'search.py', root_31 / 'server.py'):
+            tree = ast.parse(py_file.read_text(encoding='utf-8'), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertFalse(
+                            alias.name == 'tracking4' or alias.name.startswith('tracking4.'),
+                            f'{py_file.name} imported forbidden {alias.name}',
+                        )
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    self.assertFalse(
+                        node.module == 'tracking4' or node.module.startswith('tracking4.'),
+                        f'{py_file.name} imported from forbidden {node.module}',
+                    )
+
+    def test_person_slot_isolates_coexisting_tracks_and_preserves_m08_occluded_exit(self):
+        # 1. Coexisting lookalike pair (distinct person_slot) must NOT be merged by merge_clips.
+        target = dict(
+            id='0', camera='M05', name='M05', media='m05',
+            start=1.0, end=5.0, seek=1.0, score=0.88, edge=None, person_slot=0,
+            samples=[], boxes=[[1.0, 0.2, 0.2, 0.3, 0.7, 1], [5.0, 0.3, 0.2, 0.4, 0.7, 1]],
+        )
+        lookalike = dict(
+            id='1', camera='M05', name='M05', media='m05',
+            start=2.0, end=6.0, seek=2.0, score=0.72, edge=None, person_slot=1,
+            samples=[], boxes=[[2.0, 0.6, 0.2, 0.7, 0.7, 2], [6.0, 0.7, 0.2, 0.8, 0.7, 2]],
+        )
+        merged = merge_clips([target, lookalike])
+        self.assertEqual(len(merged), 2)
+        self.assertEqual([c['person_slot'] for c in merged], [0, 1])
+
+        # 2. M08 pillar occlusion: bystander (slot=1) stays visible later, must NOT swallow target (slot=0) occluded exit.
+        m08_target = dict(
+            start=1.0, end=4.75, media='m08', edge=None, person_slot=0,
+            boxes=[
+                [3.75, 0.49, 0.37, 0.60, 0.84, 1],
+                [4.00, 0.53, 0.37, 0.64, 0.83, 1],
+                [4.25, 0.57, 0.36, 0.67, 0.80, 1],
+                [4.50, 0.61, 0.36, 0.71, 0.78, 1],
+                [4.75, 0.65, 0.35, 0.74, 0.77, 1],
+            ],
+        )
+        m08_bystander = dict(
+            start=2.0, end=9.50, media='m08', edge=None, person_slot=1,
+            boxes=[
+                [2.0, 0.20, 0.30, 0.30, 0.70, 2],
+                [9.5, 0.22, 0.30, 0.32, 0.70, 2],
+            ],
+        )
+        infer_occluded_exits([m08_target, m08_bystander], scan_end=10.0)
+        self.assertEqual(m08_target['edge'], 4.75)
+        self.assertEqual(m08_target.get('edge_kind'), 'occluded')
+        self.assertIsNone(m08_bystander['edge'])
+
+        # 3. Single person disappearing & reappearing (same person_slot=0) merges & revokes pseudo-occluded exit.
+        seg1 = dict(
+            id='a', camera='M04', name='M04', media='m04',
+            start=1.0, end=3.0, seek=1.0, score=0.85, edge=3.0, edge_kind='occluded', person_slot=0,
+            alerts=[dict(time=3.0, targets=['M07'])], samples=[], boxes=[],
+        )
+        seg2 = dict(
+            id='b', camera='M04', name='M04', media='m04',
+            start=4.5, end=6.5, seek=4.5, score=0.80, edge=None, person_slot=0,
+            alerts=[], samples=[], boxes=[],
+        )
+        merged_single = merge_clips([seg1, seg2])
+        self.assertEqual(len(merged_single), 1)
+        self.assertEqual(merged_single[0]['start'], 1.0)
+        self.assertEqual(merged_single[0]['end'], 6.5)
+        self.assertIsNone(merged_single[0]['edge'])
+        self.assertEqual(merged_single[0]['alerts'], [])
+
+    def test_scan_with_core_c1_post_edge_bgr_sample_and_scan_stats(self):
+        import base64
+        import cv2
+        import numpy as np
+        import vision as vision_mod
+
+        # Create frames with a pure RED person (BGR=(0,0,255)) walking toward right edge,
+        # dropping to low-conf (0.12 -> C1-only extrap) at t=0.75 right at the edge.
+        frames_spec = [
+            dict(t=0.00, dets=[([30.0, 20.0, 50.0, 80.0], 0.90)]),
+            dict(t=0.25, dets=[([50.0, 20.0, 70.0, 80.0], 0.88)]),
+            dict(t=0.50, dets=[([68.0, 20.0, 88.0, 80.0], 0.85)]),
+            dict(t=0.75, dets=[([79.0, 20.0, 99.0, 80.0], 0.12)]),
+        ]
+
+        class FakeCapture:
+            def __init__(self, specs):
+                self._specs = specs
+                self._idx = -1
+
+            def isOpened(self):
+                return True
+
+            def set(self, prop, value):
+                return True
+
+            def get(self, prop):
+                if prop == vision_mod.cv2.CAP_PROP_FPS:
+                    return 4.0
+                if prop == vision_mod.cv2.CAP_PROP_POS_MSEC:
+                    return self._specs[self._idx]['t'] * 1000.0
+                return 0.0
+
+            def grab(self):
+                self._idx += 1
+                return self._idx < len(self._specs)
+
+            def retrieve(self):
+                frame = np.zeros((100, 100, 3), dtype=np.uint8)
+                # Pure red in BGR = (0, 0, 255)
+                frame[:, :, 2] = 255
+                frame[0, 0, 0] = self._idx + 1
+                return True, frame
+
+            def release(self):
+                pass
+
+        class CoreFakeVision(vision_mod.Vision):
+            def __init__(self, specs):
+                self._specs = specs
+                self.last_scan_stats = None
+
+            def _predict_frame(self, frame):
+                idx = int(frame[0, 0, 0]) - 1
+                return self._specs[idx]['dets']
+
+            def features_batch(self, rgb_crops, *, batch_size=32):
+                out = np.zeros((len(rgb_crops), 4), dtype=np.float64)
+                out[:, 0] = 1.0
+                return out
+
+        orig_cap = vision_mod.cv2.VideoCapture
+        vision_mod.cv2.VideoCapture = lambda *_: FakeCapture(frames_spec)
+        try:
+            fv = CoreFakeVision(frames_spec)
+            clips = fv._scan_with_core('fake.mp4', 0.0, 10.0, np.array([1.0, 0.0, 0.0, 0.0]), 'm', 0.65)
+        finally:
+            vision_mod.cv2.VideoCapture = orig_cap
+
+        self.assertEqual(fv.last_scan_stats, {
+            'frames_read': 4, 'total_grabbed': 4, 'first_at': 0.0, 'last_at': 0.75,
+        })
+        self.assertEqual(len(clips), 1)
+        clip = clips[0]
+        # C1 recovered the 0.75s low-conf edge frame, so end=0.75 and edge=0.75.
+        self.assertEqual(clip['start'], 0.0)
+        self.assertEqual(clip['end'], 0.75)
+        self.assertEqual(clip['edge'], 0.75)
+        self.assertEqual([b[0] for b in clip['boxes']], [0.0, 0.25, 0.50, 0.75])
+        self.assertEqual([b[5] for b in clip['boxes']], [1, 1, 1, None])
+        # Decode sample JPEG and verify red > blue (no BGR/RGB swap blue-face bug).
+        self.assertGreaterEqual(len(clip['samples']), 1)
+        b64 = clip['samples'][0]['image'].split(',', 1)[1]
+        decoded = cv2.imdecode(np.frombuffer(base64.b64decode(b64), dtype=np.uint8), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(decoded)
+        self.assertGreater(float(decoded[:, :, 2].mean()), float(decoded[:, :, 0].mean()) + 100.0)
+
+    def test_osnet_ort_adapter_cosine_parity_cache_and_fallback(self):
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import numpy as np
+        import vision as vision_mod
+
+        weights = Path(__file__).resolve().parents[2] / '3.0/app/models/osnet_x0_25_msmt17.pth'
+        if not weights.is_file():
+            self.skipTest('local OSNet weights not present')
+
+        before_sha = hashlib.sha256(weights.read_bytes()).hexdigest()
+        before_mtime = weights.stat().st_mtime_ns
+
+        rng = np.random.default_rng(42)
+        crops = [rng.integers(0, 256, size=(180, 90, 3), dtype=np.uint8) for _ in range(9)]
+
+        with tempfile.TemporaryDirectory() as cache_dir:
+            ort_enc = vision_mod.OSNetORTAdapter(weights, backend='auto', cache_dir=cache_dir)
+            torch_enc = vision_mod.OSNetORTAdapter(weights, backend='torch', cache_dir=cache_dir)
+
+            # Source .pth must remain completely untouched.
+            self.assertEqual(hashlib.sha256(weights.read_bytes()).hexdigest(), before_sha)
+            self.assertEqual(weights.stat().st_mtime_ns, before_mtime)
+            self.assertEqual(ort_enc.version, torch_enc.version)
+
+            if ort_enc.backend == 'onnx':
+                self.assertIsNotNone(ort_enc.onnx_path)
+                self.assertTrue(Path(ort_enc.onnx_path).is_file())
+                # Warm cache reload hits cached .onnx directly.
+                warm_enc = vision_mod.OSNetORTAdapter(weights, backend='auto', cache_dir=cache_dir)
+                self.assertEqual(warm_enc.backend, 'onnx')
+                self.assertEqual(warm_enc.onnx_path, ort_enc.onnx_path)
+
+                v_ort = ort_enc.extract_batch_np(crops, batch_size=4)
+                v_torch = torch_enc.extract_batch_np(crops, batch_size=4)
+                self.assertEqual(v_ort.shape, (9, 512))
+                cosines = np.sum(v_ort * v_torch, axis=1)
+                self.assertGreaterEqual(float(cosines.min()), 0.9999)
+                self.assertEqual(ort_enc.extract_batch_np([]).shape, (0, 512))
+
+            # Simulated export failure must cleanly fall back to PyTorch CPU (never HSV).
+            with tempfile.TemporaryDirectory() as fail_cache, patch.object(
+                vision_mod, '_export_osnet_onnx_atomic', side_effect=RuntimeError('forced export fail')
+            ):
+                fb_enc = vision_mod.OSNetORTAdapter(weights, backend='auto', cache_dir=fail_cache)
+                self.assertEqual(fb_enc.backend, 'torch')
+                v_fb = np.asarray(fb_enc.extract(crops[0]), dtype=np.float64)
+                v_ref = np.asarray(torch_enc.extract(crops[0]), dtype=np.float64)
+                self.assertGreaterEqual(float(np.dot(v_fb, v_ref)), 0.999999)
+
+    def test_feedback_rerank_api_seed_exclusion_concurrency_and_full_rollback(self):
+        import base64
+        import concurrent.futures
+        import http.client
+        import json
+        import tempfile
+        import threading
+        import time
+        import uuid
+        from http.server import ThreadingHTTPServer
+        from pathlib import Path
+        import cv2
+        import numpy as np
+        from server import create_handler
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        data_dir = Path(tmp.name)
+
+        c_seed, c_pos, c_target, c_decoy = (uuid.uuid4().hex for _ in range(4))
+        m_seed, m_pos, m_target, m_decoy = (uuid.uuid4().hex for _ in range(4))
+        for mid in (m_seed, m_pos, m_target, m_decoy):
+            (data_dir / f'{mid}.mp4').write_bytes(b'0123456789')
+
+        def unit(vals):
+            arr = np.asarray(vals, dtype=np.float64)
+            return (arr / np.linalg.norm(arr)).tolist()
+
+        # Query is along axis 0.
+        # c_decoy appears earlier (t=20) with slightly higher query score (0.76) than c_target (t=30, score=0.72),
+        # but c_pos (confirmed non-seed target) is strongly aligned with c_target along axis 1 while c_decoy is along axis 2.
+        q_vec = unit([1.0, 0.0, 0.0, 0.0])
+        v_seed = unit([0.99, 0.14, 0.0, 0.0])
+        v_pos = unit([0.75, 0.66, 0.0, 0.0])
+        v_target = unit([0.72, 0.69, 0.0, 0.0])
+        v_decoy = unit([0.76, 0.0, 0.65, 0.0])
+
+        class RepFakeVision:
+            def feature(self, frame):
+                return np.asarray(q_vec, dtype=np.float64)
+
+            def scan(self, source, start, end, reference, media, threshold):
+                if media == m_seed:
+                    yield dict(start=1.0, end=4.0, media=media, edge=4.0, samples=[], boxes=[],
+                               score=float(np.dot(q_vec, v_seed)), _prototypes=[v_seed], _feature=v_seed)
+                elif media == m_pos:
+                    yield dict(start=1.0, end=4.0, media=media, edge=4.0, samples=[], boxes=[],
+                               score=float(np.dot(q_vec, v_pos)), _prototypes=[v_pos], _feature=v_pos)
+                elif media == m_decoy:
+                    yield dict(start=1.0, end=4.0, media=media, edge=None, samples=[], boxes=[],
+                               score=float(np.dot(q_vec, v_decoy)), _prototypes=[v_decoy], _feature=v_decoy)
+                elif media == m_target:
+                    yield dict(start=1.0, end=4.0, media=media, edge=None, samples=[], boxes=[],
+                               score=float(np.dot(q_vec, v_target)), _prototypes=[v_target], _feature=v_target)
+
+        handler = create_handler(
+            data_dir,
+            vision_factory=RepFakeVision,
+            probe_fn=lambda p: (True, 10.0),
+        )
+        httpd = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+
+        def req(method, path, body=None):
+            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+            headers = {'Host': f'127.0.0.1:{port}'}
+            payload = None
+            if body is not None:
+                payload = json.dumps(body).encode()
+                headers['Content-Type'] = 'application/json'
+                headers['Content-Length'] = str(len(payload))
+            conn.request(method, path, body=payload, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read()
+            conn.close()
+            return resp.status, json.loads(raw.decode())
+
+        base = 1767232800.0
+        cfg = {
+            c_seed: {'name': 'M01', 'recorded_at': base, 'duration': 10, 'media': m_seed, 'neighbors': [c_pos]},
+            c_pos: {'name': 'M02', 'recorded_at': base + 10, 'duration': 10, 'media': m_pos, 'neighbors': [c_decoy, c_target]},
+            c_decoy: {'name': 'M05', 'recorded_at': base + 20, 'duration': 10, 'media': m_decoy, 'neighbors': []},
+            c_target: {'name': 'M09', 'recorded_at': base + 30, 'duration': 10, 'media': m_target, 'neighbors': []},
+        }
+        self.assertEqual(req('POST', '/api/cameras', cfg)[0], 200)
+
+        img = np.full((32, 32, 3), 180, dtype=np.uint8)
+        ok, buf = cv2.imencode('.jpg', img)
+        self.assertTrue(ok)
+        sample_img = 'data:image/jpeg;base64,' + base64.b64encode(buf.tobytes()).decode()
+
+        st, res = req('POST', '/api/search', {
+            'camera': c_seed, 'start': base, 'end': base + 50, 'threshold': 0.5, 'image': sample_img,
+        })
+        self.assertEqual(st, 200)
+        jid = res['id']
+        for _ in range(50):
+            _, snap = req('GET', f'/api/job/{jid}')
+            if snap['status'] == 'done':
+                break
+            time.sleep(0.02)
+        self.assertEqual(snap['status'], 'done')
+        # Internal vectors must never leak into API responses.
+        for c in snap['clips']:
+            self.assertNotIn('_prototypes', c)
+            self.assertNotIn('_feature', c)
+
+        # Invalid ?rerank value returns 400 + structured {code, error}.
+        st_bad, err_bad = req('GET', f'/api/job/{jid}?rerank=bogus')
+        self.assertEqual(st_bad, 400)
+        self.assertEqual(err_bad['code'], 'INVALID_INPUT')
+        self.assertIn('error', err_bad)
+
+        id_by_cam = {c['camera']: c['id'] for c in snap['clips']}
+        default_order = [c['id'] for c in snap['clips']]
+        default_scores = {c['id']: c['score'] for c in snap['clips']}
+        self.assertEqual(snap['rerank_mode'], 'none')
+        self.assertFalse(snap['feedback_active'])
+        self.assertEqual(snap['pending_order'], default_order)
+
+        # Confirming ONLY the seed camera clip must be excluded from positive feedback -> feedback_active=False.
+        st_r, body_r = req('POST', '/api/review', {
+            'job': jid, 'clip': id_by_cam[c_seed], 'decision': 'confirmed', 'expected_revision': snap['revision'],
+        })
+        self.assertEqual(st_r, 200)
+        rev = body_r['revision']
+        _, fb_seed_only = req('GET', f'/api/job/{jid}?rerank=feedback')
+        self.assertEqual(fb_seed_only['rerank_mode'], 'feedback')
+        self.assertFalse(fb_seed_only['feedback_active'])
+        self.assertEqual(fb_seed_only['pending_order'], [id_by_cam[c_pos], id_by_cam[c_decoy], id_by_cam[c_target]])
+
+        # Confirming non-seed c_pos activates feedback reranking: c_target jumps ahead of c_decoy in pending_order,
+        # while clips / nodes / last keep strict chronological order.
+        st_r2, body_r2 = req('POST', '/api/review', {
+            'job': jid, 'clip': id_by_cam[c_pos], 'decision': 'confirmed', 'expected_revision': rev,
+        })
+        self.assertEqual(st_r2, 200)
+        rev = body_r2['revision']
+
+        _, fb_active = req('GET', f'/api/job/{jid}?rerank=feedback')
+        self.assertTrue(fb_active['feedback_active'])
+        self.assertEqual([c['id'] for c in fb_active['clips']], default_order)
+        self.assertEqual(fb_active['pending_order'], [id_by_cam[c_target], id_by_cam[c_decoy]])
+        target_clip_fb = next(c for c in fb_active['clips'] if c['id'] == id_by_cam[c_target])
+        self.assertAlmostEqual(target_clip_fb['appearance_score'], default_scores[id_by_cam[c_target]], places=6)
+        self.assertGreater(target_clip_fb['feedback_delta'], 0.05)
+
+        # Concurrent GET none vs GET feedback must never pollute each other.
+        def check_none():
+            st_n, s_n = req('GET', f'/api/job/{jid}')
+            self.assertEqual(st_n, 200)
+            self.assertFalse(s_n['feedback_active'])
+            self.assertEqual(s_n['pending_order'], [id_by_cam[c_decoy], id_by_cam[c_target]])
+            tc = next(c for c in s_n['clips'] if c['id'] == id_by_cam[c_target])
+            self.assertAlmostEqual(tc['score'], default_scores[id_by_cam[c_target]], places=6)
+            self.assertEqual(tc['feedback_delta'], 0.0)
+
+        def check_fb():
+            st_f, s_f = req('GET', f'/api/job/{jid}?rerank=feedback')
+            self.assertEqual(st_f, 200)
+            self.assertTrue(s_f['feedback_active'])
+            self.assertEqual(s_f['pending_order'], [id_by_cam[c_target], id_by_cam[c_decoy]])
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            futs = [pool.submit(check_none if i % 2 == 0 else check_fb) for i in range(20)]
+            for f in futs:
+                f.result()
+
+        # Rolling back c_pos confirmation restores exact default order and original scores (100% reversible).
+        st_r3, body_r3 = req('POST', '/api/review', {
+            'job': jid, 'clip': id_by_cam[c_pos], 'decision': 'pending', 'expected_revision': rev,
+        })
+        self.assertEqual(st_r3, 200)
+        _, fb_rolled = req('GET', f'/api/job/{jid}?rerank=feedback')
+        self.assertFalse(fb_rolled['feedback_active'])
+        self.assertEqual(fb_rolled['pending_order'], [id_by_cam[c_pos], id_by_cam[c_decoy], id_by_cam[c_target]])
+        for c in fb_rolled['clips']:
+            self.assertAlmostEqual(c['score'], default_scores[c['id']], places=6)
+            self.assertEqual(c['feedback_delta'], 0.0)
+
+
 if __name__ == '__main__':
     unittest.main()

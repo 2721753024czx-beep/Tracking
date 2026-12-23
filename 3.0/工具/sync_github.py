@@ -26,6 +26,17 @@ APP_FILES = frozenset({'README.md', '.gitignore'})
 EXCLUDED_TOOLS = frozenset({
     'benchmark_reid.py', 'verify_real_entries.py', 'prepare_connection_demo.py',
 })
+PUBLIC_TRACKING_CORE_FILES = frozenset({
+    '4.0/app/tracking_core/__init__.py',
+    '4.0/app/tracking_core/types.py',
+    '4.0/app/tracking_core/geometry.py',
+    '4.0/app/tracking_core/tracking.py',
+    '4.0/app/tracking_core/representation.py',
+    '4.0/app/tracking_core/recovery.py',
+    '4.0/app/tracking_core/feedback.py',
+    '4.0/app/tracking_core/spacetime.py',
+    '4.0/app/tests/test_tracking_core.py',
+})
 SECRET_RULES = (
     ('github-token', re.compile(r'\bgh[pousr]_[A-Za-z0-9]{25,}\b')),
     ('github-token', re.compile(r'\bgithub_pat_[A-Za-z0-9_]{25,}\b')),
@@ -89,6 +100,8 @@ def allowed(path):
             any(part in ('', '.', '..') for part in path.split('/'))):
         return False
     if path in ROOT_FILES or path == '.github/workflows/ci.yml':
+        return True
+    if path in PUBLIC_TRACKING_CORE_FILES:
         return True
     if path in {
         '3.1/README.md', '3.1/run.sh', '3.1/server.py', '3.1/search.py', '3.1/vision.py',

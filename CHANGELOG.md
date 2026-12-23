@@ -1,5 +1,15 @@
 # 更新记录
 
+## 2026-12-23 · 共享纯算法核 `tracking_core` 公开抽取与 3.1 融合一期
+
+- **共享纯算法核公开（`4.0/app/tracking_core/`、`4.0/app/tests/test_tracking_core.py`）**：抽取 8 个零重依赖纯 NumPy 算法模块（`types`、`geometry`、`tracking`、`representation`、`recovery`、`feedback`、`spacetime`、`__init__`），作为 3.1 与本地 4.0 的单一算法真源；配套单测支持条件跳过私有对照项（本地 17/17 通过，公开克隆 CI 运行 10 项纯核测试 + 7 skipped 退出码 0）。
+- **Tracking 3.1 融合一期（`3.1/{vision.py,search.py,server.py,run.sh,static/*,tests/test_search.py}`）**：
+  - 接入 `OSNetORTAdapter`（复用公开 `tracking3.vendor.osnet`，`batch=32`、stretch 双线性 RGB；CPU ONNX Runtime 优先，按架构与权重 SHA 原子缓存 `.onnx` 且不改原 `.pth`，缺 `onnxruntime` 或导出失败自动回退 PyTorch CPU，不静默降级 HSV）。
+  - 真实扫描切换至 `_scan_with_core`（`AppearanceTracker` 审定参数 `0.25/0.15/0.25/0.58` + `k3-max` 原型 + `C1` 低分补回 + 补回后统一计算起止/框/触边/最多 4 张高分 BGR 采样），同时完整保留 `_scan_locked`/`_track_frame` 兼容既有单测；引入 `person_slot` 并入 `merge_clips` 与 `infer_occluded_exits`，隔离同帧并存多人并保护 `M08` 遮挡触发。
+  - 保持 6 个 API 路由与 Stitch V3 四屏不变：`GET /api/job/<id>` 完整视图新增可选 `?rerank=feedback`（非法值返回 `400`），按请求浅拷贝防并发污染，保持 `clips`/`nodes`/`last` 时间序不变，剔除起点 `seed`，无状态 100% 可撤销；前端右栏状态筛选下方新增默认关闭的「反馈重排」开关。
+  - 验证通过：3.1 单元测试扩展至 29/29（原 24 项零修改）；商场 12 路 8 组组合 100% 贯通全拓扑并提速 12.6%–15.5%；5 场生成式监控监控裁图 5/5 贯通；真机 Chromium 四屏与反馈重排 E2E 零报错。
+- **公开白名单与 CI 更新（`.gitignore`、`3.0/工具/sync_github.py`、`3.0/app/tests/test_github_sync.py`、`.github/workflows/ci.yml`）**：追加 `**/*.npz`、`**/*.npy` 防御排除，显式 `PUBLIC_TRACKING_CORE_FILES` 常量精确放行 9 个源码/测试文件（0 通配符/0 权重/0 隐私）；CI 增补 `3.1` + `tracking_core` 编译检查、`node --check 3.1/static/app.js`、`SearchTests` 与纯 NumPy `test_tracking_core`。
+
 ## 2026-12-21 · Tracking 3.1 Stitch V3 原型与前后端重构
 
 - **Stitch V3 四屏原型**：在 Stitch 项目新增 4 张 1440×960 深色指挥台审阅稿（工作台全程与分支、单人参考裁图弹层、片段核对与遮挡接力、双层 12 路拓扑管理），保留全部历史节点；导出 HTML/PNG 留存本地 `3.1/prototype/v31-*-v3.{html,png}`，不随公开仓库提交。

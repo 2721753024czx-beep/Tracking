@@ -54,7 +54,8 @@ class GitHubSyncTests(unittest.TestCase):
                      '3.0/app/tracking3/vendor/OSNET-LICENSE.txt',
                      '3.0/app/static/playback.js', '3.0/app/tests/test_github_sync.py',
                      '3.0/app/tools/export_bundle.py', '3.0/app/models/README.md',
-                     '3.0/文档/开源/GITHUB_SYNC.md', '3.0/工具/sync_github.py']:
+                     '3.0/文档/开源/GITHUB_SYNC.md', '3.0/工具/sync_github.py',
+                     *sorted(sync.PUBLIC_TRACKING_CORE_FILES)]:
             self.assertTrue(sync.allowed(path), path)
         for path in ['private.sqlite', '.agent-memory/index.md', '3.0/app/data/state.json',
                      '3.0/app/models/model.pth', '3.0/app/examples/query.jpg',
@@ -62,7 +63,12 @@ class GitHubSyncTests(unittest.TestCase):
                      '3.0/app/tests/test_l01_launcher.py',
                      '3.0/app/tools/benchmark_reid.py', '3.0/app/tools/verify_real_entries.py',
                      '3.0/app/tools/prepare_connection_demo.py', '../README.md',
-                     '3.0/app/static/../secret.js', '3.0/app/static/.hidden.js']:
+                     '3.0/app/static/../secret.js', '3.0/app/static/.hidden.js',
+                     '4.0/app/tracking4/server.py', '4.0/app/models/osnet_x0_25_msmt17.onnx',
+                     '4.0/app/tracking_core/cache.npz', '4.0/app/tracking_core/vec.npy',
+                     '4.0/docs/09-3.1与4.0融合架构及跨平台发布审计.md',
+                     '4.0/experiments/p4_onnx_scale/bench_ort_admission.py',
+                     '3.1/workspace/.reid_cache/osnet.onnx']:
             self.assertFalse(sync.allowed(path), path)
 
     def test_default_check_does_not_stage_commit_or_push(self):

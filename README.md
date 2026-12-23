@@ -109,16 +109,18 @@ node --test tests/test_candidate_browser.cjs
 
 部分测试会创建临时本地 HTTP 服务，需要允许本机监听。测试通过用于核对实现行为，不等于真实人物检索准确率通过。合成流程示例见 [DATASETS.md](3.0/文档/开源/DATASETS.md)。
 
-GitHub Actions 运行公开文件审计、Python 语法检查、同步工具与模型准备工具的离线测试，以及浏览器逻辑测试。完整应用测试在安装上述依赖后本地执行；CI 不下载模型或运行真实人物录像。
+GitHub Actions 运行公开文件审计、Python 语法与编译检查（涵盖 `3.0`、`3.1` 与 `4.0/app/tracking_core/`）、同步工具与模型准备工具离线测试、`3.1` 核心搜索单测与前端语法检查、`tracking_core` 纯 NumPy 单测，以及浏览器逻辑测试。完整应用测试在安装上述依赖后本地执行；CI 不下载模型或运行真实人物录像。
 
 ## 源码导航
 
 | 位置 | 内容 |
 |---|---|
-| [tracking3](3.0/app/tracking3/) | 本地服务、索引、检索、时间信息、人工判断与证据导出 |
-| [static](3.0/app/static/) | 浏览器工作台、双路预览及目标回放界面 |
+| [tracking3](3.0/app/tracking3/) | 3.0 本地服务、索引、检索、时间信息、人工判断与证据导出 |
+| [static](3.0/app/static/) | 3.0 浏览器工作台、双路预览及目标回放界面 |
 | [tools](3.0/app/tools/) | 素材处理、合成示例、校时、评估与导出 CLI |
-| [tests](3.0/app/tests/) | Python 与浏览器逻辑测试 |
+| [tests](3.0/app/tests/) | 3.0 Python 与浏览器逻辑测试 |
+| [3.1](3.1/) | Stitch V3 四屏六路由查找工作台、OSNet CPU ORT 适配器与反馈重排接入 |
+| [tracking_core](4.0/app/tracking_core/) | 零重依赖纯 NumPy 共享算法核（几何、外观门控跟踪、`k3-max` 表征、C1 低分补回、P3.3 无状态反馈重排、软时空模块） |
 | [更新记录](CHANGELOG.md) | 公开版本的功能与边界变化 |
 | [GitHub 同步约定](3.0/文档/开源/GITHUB_SYNC.md) | 公开范围和每次更新后的同步流程 |
 | [数据集与模型分发](3.0/文档/开源/DATASETS.md) | 数据许可、合成示例、大文件与模型准备原则 |
@@ -138,11 +140,16 @@ GitHub Actions 运行公开文件审计、Python 语法检查、同步工具与�
 - **前端 V3 重构与 Stitch V3 四屏原型**：
   - 保持「查找工作台」「摄像头管理」双入口，提供整段并集时长默认查询窗（基于录像实测时长 `media_duration_s`，支持整段/自定义切换）、单人参考图裁图弹层（上传照片或录像抽帧框选，横宽比 `>= 1.25` 的 4:3/宽图双视图默认框选左半区并提示）、两级时间轴（总览进度带 + 服务端 `nodes` 分组，区分触边、遮挡推断菱形与无候选断轴区间）、分段核对抽屉与 12 路双层有向拓扑编辑器。
   - Stitch V3 四屏审阅稿（`v31-01-search-workbench-v3`、`v31-02-ref-crop-modal-v3`、`v31-03-clip-inspect-v3`、`v31-04-mall-topology-v3`）导出 HTML/PNG 保留于本地 `3.1/prototype/`，不随公开仓库提交。
+- **融合一期与核心算法升级（`tracking_core` + OSNet CPU ORT）**：
+  - 共享算法核 [4.0/app/tracking_core/](4.0/app/tracking_core/) 仅依赖 Python 标准库与 NumPy，作为 `3.1` 与本地 `4.0` 的单一算法真源；配套单测 [4.0/app/tests/test_tracking_core.py](4.0/app/tests/test_tracking_core.py) 本地全量 17/17 通过，公开克隆下自动运行 10 项纯核测试（7 项私有对照用例自动跳过）。
+  - `3.1` 保持原有 6 个 HTTP API 路由与 Stitch V3 四屏交互不变，接入 `OSNetORTAdapter`（复用 `3.0/app/tracking3/vendor/osnet.py`，`batch=32`，stretch 双线性 RGB；CPU ONNX Runtime 优先，按架构与权重 SHA 原子缓存 `.onnx` 且不修改原 `.pth`，缺 `onnxruntime` 或导出失败自动回退 PyTorch CPU，绝不静默降级 HSV）。
+  - 真实扫描以约 4 fps 抽帧执行 `YOLOv8n` 检测与 `tracking_core` 管线：`AppearanceTracker`（高/低置信门限 `0.25/0.15`，二阶段 `IoU >= 0.25`、`cos >= 0.58`）→ `k3-max` 质量加权原型 → `C1` 低分补回 → 补回后统一按时间升序计算起止区间、离散框、触边状态机与最多 4 张高分 BGR 采样图；同机位同帧并存的多人分配独立 `person_slot` 并入 `merge_clips` 与 `infer_occluded_exits`，既隔离相似衣着并行候选、防止并存路人吞掉边缘遮挡触发，又保留单人断段重现的自动合并与伪遮挡撤销。
+  - `GET /api/job/<id>` 完整视图新增可选 `?rerank=feedback`（非法值返回 `400 INVALID_INPUT`），按请求浅拷贝片段防并发污染，保持 `clips`/`nodes`/`last` 时间序不变，附加 `rerank_mode`、`feedback_active`、`pending_order`、`appearance_score`、`feedback_delta`，构建正反馈时自动剔除起点 `seed`，无状态可 100% 撤销回退；前端仅在右栏 `queuePanel` 状态筛选下方增加 1 行默认关闭的「反馈重排」开关（切任务复位、联动 `expected_revision`/409 刷新，关闭或撤回后精确还原默认序）。
 - **后端安全与契约加固**：
   - `GET/POST /api/cameras` 引入 `ETag` 与 `If-Match` 并发冲突保护（失配返回 `409 CAMERAS_CONFLICT`），按需返回派生字段 `media_duration_s` 与 `source_kind`，并拒绝单机位同时配置本地 MP4 与 RTSP 流；`POST /api/upload` 校验真实可解码 MP4 并返回实测时长。
   - `GET /api/job/<id>` 支持 `?view=summary` 轻量轮询，提供精确 `coverage`（`queued`/`scanning`/`scanned`/`outside_window`/`missing`/`failed`）与 `progress`（`active_camera_id`/`scanned_count`/`queued_count`）及 `last_ids` / `last_confirmed_ids` / `last_pending_ids`；`POST /api/review` 强制校验整数 `expected_revision`（缺失返回 `428 REVISION_REQUIRED`，陈旧返回 `409 REVISION_CONFLICT`）。
-  - 3.1 单元测试覆盖算法回归、服务契约与并发一致性，共 24 项（`PYTHONPATH=3.1:3.0/app 3.0/app/.venv/bin/python -m unittest discover -s 3.1/tests -v`）。
-- **3.1 跟踪与合并边界**：扫描以 4 fps 抽帧运行 `YOLOv8n + ByteTrack + OSNet`，显式校验跟踪回调顺序并过滤 `conf < 0.25` 低分底噪；当快速移动导致 ByteTrack 断轨或短暂遮挡后分配新确认 ID 时，在 `CLIP_GAP = 2.5s` 合并窗内结合运动连续性、用户所设跨镜阈值与同机位外观连续性进行恢复与 ID 重绑，并对共享模型状态加锁保证并发扫描安全。片段合并保留有效出口触发、在同路重现时撤销前段伪遮挡并按时间升序去重。**边界**：若多人贴身交错导致 ByteTrack 在连续运动范围内发生同 ID 换人，或存在相似衣着并行候选，仍需通过人工核对界面复核与排除；任务状态、搜索结果与人工审核当前保存在服务内存中，服务重启后不持久化。
+  - 3.1 单元测试覆盖算法回归、服务契约、并发一致性、OSNet ORT 精度/回退、`person_slot` 隔离与 P3.3 反馈重排，共 29 项（`PYTHONPATH=3.1:3.0/app 3.0/app/.venv/bin/python -m unittest discover -s 3.1/tests -v`）。
+  - **边界**：复杂贴身遮挡或相似衣着并行候选仍需人工核对与排除；3.1 任务状态、搜索结果与审核当前保留在服务内存中，服务重启后不持久化。
 
 [3.1 生成式监控场景](数据集生成研究/README.md)提供五套 3 路基础验收场景（已完成端到端生成与 3.1 对照），以及一套[两层商场 12 路儿童走失场景](数据集生成研究/商场走失/审阅总览.md)（36 m × 28 m 两层建筑与 12 路侧拍规划、Blender 建模与 3D→2D 射线投影/全高零碰撞核验脚本、精确小数 GT、提示词及独立工作区打包工具 [`pack_mall.py`](数据集生成研究/商场走失/pack_mall.py)）：
 
@@ -150,11 +157,12 @@ GitHub Actions 运行公开文件审计、Python 语法检查、同步工具与�
 python3 数据集生成研究/商场走失/pack_mall.py --cameras M02/03/04/05/08 --videos-dir 数据集生成研究/商场走失/local/videos --data <独立3.1目录>
 ```
 
-- **当前验证边界**：商场场景 12 路离线 Blender 本地验证与 V3 桌面浏览器端到端验收已完成（全部 `.blend` 工程、俯视总图、渲染图、写实首帧、参考图与录像均**保留于本地 `local/`，未上传视频与图片**）：
-  - **监控裁图跨镜（`M01`/`M02` 起点，`0.55`/`0.65` 双阈值）**：12 路无桥接拓扑 100% 贯通（含跨楼层、`M08` 石柱遮挡接力、76.5s 盲区接力、空场零误报及排除干扰后收敛至 `M12` 终点），Web API 冒烟通过。
-  - **桌面端浏览器验收（`1440×960`）**：在本地商场 12 路离线工作区验证双入口切换、单人裁图弹层（含 4:3 双视图默认左半区裁框）、整段查询窗、两级时间轴与遮挡推断展示、带 `expected_revision` 的人工确认/排除重算及 `ETag`/`If-Match` 摄像头拓扑保存。
+- **当前验证边界**：商场场景 12 路离线 Blender 本地验证、5 场生成式监控对照与融合后 V3 真机 Chromium 端到端验收已完成（全部 `.blend` 工程、俯视总图、渲染图、写实首帧、参考图与录像均**保留于本地 `local/`，未上传视频与图片**）：
+  - **商场 12 路监控裁图跨镜（`M01`/`M02` 起点 × `M02`/`M03` 裁图 × `0.55`/`0.65` 双阈值，8 组）**：12 路无桥接拓扑 **100% 贯通**（含跨楼层、`M08` 石柱遮挡接力、76.5s 盲区接力、空场 `M06`/`M11` 零误报、`M05` 干扰路始终居末位，排除干扰后收敛至 `M12` 终点）；接入 OSNet CPU ORT 与 `tracking_core` 后较融合前检索耗时降低 **12.6%–15.5%**（`M01 0.65`：`10.386s → 8.779s`；`M02 0.55`：`9.153s → 7.855s`；`M02 0.65`：`9.024s → 7.885s`），OSNet ORT 与 PyTorch 余弦 `>= 0.9999`。
+  - **5 场生成式监控对照**：监控裁图口径 `0.65` 阈值下 `chain`/`fork`/`terminal`/`lookalike`/`gap` 五场 5/5 贯通且空场与干扰零误报。
+  - **真机 Chromium 浏览器验收**：在隔离端口验证双入口切换、单人裁图弹层、整段查询窗、两级时间轴与遮挡推断、同页精查、带 `expected_revision` / 409 的人工审核、反馈重排开关（默认关闭、起点 seed 剔除、跨镜确认重排、关闭/撤回精确还原与重载复位）及 `ETag`/`If-Match` 拓扑保存，0 控制台/页面错误。
   - **独立 2D 写实参考图跨域边界**：独立 2D 写实参考图对 3D Blender 角色存在约 `0.18–0.28` 跨域分差（`0.55` 单人裁图贯通至 `M09` / 原图至 `M10`，`0.65` 从 `M02` 贯通至 `M04`）。
-  - **泛化与持久边界**：离线合成验证不等同真实复杂商场泛化，真实实拍跨镜检索与 32 路规模性能仍待实景另验；3.1 搜索任务与审核状态暂存内存、未做重启持久化。
+  - **未覆盖边界**：当前尚未完成原生 Windows / Linux 物理机实测、真实双摄 150 秒校时实拍、真实复杂商场实景泛化与 32 路规模性能验证；3.1 搜索任务与审核状态暂存内存、未做重启持久化。
 - **分阶段导入约束**：`pack_mall.py` 读取规划并经 `ffmpeg` 全片解码与 `ffprobe` 实测时长校验后，向独立 3.1 `--data` 目录写出扁平 UUID 邻接 `cameras.json`（北京时间 `UTC+08:00`）与 `<media.hex>.mp4`，支持 12 路全量及 `--cameras`、`--merge` 分阶段导入并拒绝覆盖旧数据。子集默认仅保留已导入机位间的直接规划邻接：五路验证（`M02/03/04/05/08`）默认不能从 `M04` 跨过缺失的 `M07` 触发 `M08`，`M08` 需独立起查验证遮挡，禁止用跳点桥接代替跨层或全链路实测。
 
 3.1 完整交互规格与原型基线文档位于 `3.1/prototype/`：[能力清单](3.1/prototype/能力清单.md)、[数据集盘点](3.1/prototype/数据集盘点.md)、[交互规格](3.1/prototype/交互规格.md)（导出 HTML/PNG 预览文件保留本地，不随仓库公开）。
