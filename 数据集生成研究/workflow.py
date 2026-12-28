@@ -24,6 +24,21 @@ def save(path, value):
     temporary.replace(path)
 
 
+def video_role(scene, reference, neighbors):
+    if reference is None:
+        return "空场无人"
+    if reference == "decoy":
+        return "干扰者"
+    if scene == "terminal" and not neighbors:
+        return "目标终点"
+    return "目标"
+
+
+def video_filename(scene, camera, name, reference, neighbors):
+    safe_name = name.replace("/", "-").replace("\\", "-").strip()
+    return f"{camera}_{safe_name}_{video_role(scene, reference, neighbors)}.mp4"
+
+
 def design(scene):
     location, target, distractor, cameras, views, frame_sources = load(scene)
     entries = {}
@@ -46,13 +61,16 @@ def design(scene):
             frame_prompt += (f"上传的是 {frame_source.upper()} 机位的首帧。以它为同一地点的参考，"
                              f"保持同一平台的{SHARED_FEATURES}，按本机位朝向重新构图，"
                              "让遮挡和透视随视角自然改变，禁止镜像翻转或重新布置场地。")
+        reference = "decoy" if decoy else "target" if interval else None
         entries[camera] = dict(name=name, start_s=start, neighbors=neighbors,
-                               frame_source=frame_source, prompts={
+                               frame_source=frame_source,
+                               video_file=video_filename(scene, camera, name, reference, neighbors),
+                               prompts={
             "reference": f"生成虚构成年人物全身参考图，正面与背面并列，衣服颜色和包保持一致。{actor}。" + REALISM,
             "frame": style + frame_prompt,
             "video": style + "以附件空场作为首帧。有人物参考时复用同一服装、体型、鞋和包。"
             + motion + (REALISM + "以自然步态行走，避免看向镜头。" if interval else "") + "生成单段 10 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。",
-        }, reference="decoy" if decoy else "target" if interval else None)
+        }, reference=reference)
     targets = [event for event in events if event["identity"] == "target"]
     return dict(scene=scene, location=location, epoch=EPOCH, cameras=entries,
                 seed="a", expected_branches=[["b", "c"]] if scene == "fork" else [],
@@ -99,7 +117,7 @@ def prompt_document(plan):
         check = "全片背景稳定，无切镜；按剧本核对空场或人物身份、入出画方向和触边时刻。有人时核对真人观感与自然步态。"
         if entry["frame_source"]:
             check += f"对照共视机位，确认{SHARED_FEATURES}在同一平台上且全片稳定。"
-        steps.append(("Gemini", f"{camera}-video.mp4", attachments, entry["prompts"]["video"], check,
+        steps.append(("Gemini", entry["video_file"], attachments, entry["prompts"]["video"], check,
                       "从原附件重新生成。锁定首帧背景和镜头。逐一落实原提示词中的人数、"
                       "衣着、入出画方向和秒数，保留触边时仍能看到人物的画面。"))
     for number, (service, output, inputs, prompt, check, retry) in enumerate(steps, 1):
@@ -206,7 +224,7 @@ def main():
         generated = datetime.fromisoformat(args.generated_at)
         if generated.tzinfo is None:
             parser.error("生成时间需要时区")
-        media = root / (key + suffix)
+        media = root / (entry["video_file"] if args.kind == "video" else key + suffix)
         shutil.copyfile(args.file, media)
         with media.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()

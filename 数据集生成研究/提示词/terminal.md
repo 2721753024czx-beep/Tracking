@@ -44,9 +44,9 @@
 
 不合格时保留原件，重发该步原提示词并附加「重做无人首帧。按指定机位方向保留完整通行区与出入边界，清除人物和文字。」
 
-## 5. Gemini · a-video.mp4
+## 5. Gemini · a_北区-门厅P01_目标.mp4
 
-上传附件 `local/downloads/terminal/a-frame.png`、`local/downloads/terminal/reference.png`。下载到 `local/downloads/terminal/a-video.mp4`。
+上传附件 `local/downloads/terminal/a-frame.png`、`local/downloads/terminal/reference.png`。下载到 `local/downloads/terminal/a_北区-门厅P01_目标.mp4`。
 
 提示词「工业园，机位北区-门厅P01，A 在门厅西北角朝东南，覆盖走向车棚的通道。16:9，固定高位斜俯拍安防摄像头，保留完整通行区域和画面左右边界，普通照明，轻压缩，无运镜、无切镜、无真实标识。以附件空场作为首帧。有人物参考时复用同一服装、体型、鞋和包。片内 1 秒从画面左侧入画，5 秒从右侧触边出画，前后保持空场。人物为虚构成年男性，短黑发、蓝灰连帽衫、深灰直筒裤、米色双肩包、白底黑鞋。人物须像真实安防录像中的真人，体态和服装自然，避免卡通、摆拍和广告感。以自然步态行走，避免看向镜头。生成单段 10 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。」
 
@@ -54,9 +54,9 @@
 
 不合格时保留原件，重发该步原提示词并附加「从原附件重新生成。锁定首帧背景和镜头。逐一落实原提示词中的人数、衣着、入出画方向和秒数，保留触边时仍能看到人物的画面。」
 
-## 6. Gemini · b-video.mp4
+## 6. Gemini · b_北区-车棚口P02_目标终点.mp4
 
-上传附件 `local/downloads/terminal/b-frame.png`、`local/downloads/terminal/reference.png`。下载到 `local/downloads/terminal/b-video.mp4`。
+上传附件 `local/downloads/terminal/b-frame.png`、`local/downloads/terminal/reference.png`。下载到 `local/downloads/terminal/b_北区-车棚口P02_目标终点.mp4`。
 
 提示词「工业园，机位北区-车棚口P02，B 在车棚东端朝西南，覆盖车棚通道至停车区边缘。16:9，固定高位斜俯拍安防摄像头，保留完整通行区域和画面左右边界，普通照明，轻压缩，无运镜、无切镜、无真实标识。以附件空场作为首帧。有人物参考时复用同一服装、体型、鞋和包。片内 2 秒从画面右侧入画，6 秒从左侧触边出画，前后保持空场。人物为虚构成年男性，短黑发、蓝灰连帽衫、深灰直筒裤、米色双肩包、白底黑鞋。人物须像真实安防录像中的真人，体态和服装自然，避免卡通、摆拍和广告感。以自然步态行走，避免看向镜头。生成单段 10 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。」
 
@@ -64,9 +64,9 @@
 
 不合格时保留原件，重发该步原提示词并附加「从原附件重新生成。锁定首帧背景和镜头。逐一落实原提示词中的人数、衣着、入出画方向和秒数，保留触边时仍能看到人物的画面。」
 
-## 7. Gemini · c-video.mp4
+## 7. Gemini · c_南区-通道P03_空场无人.mp4
 
-上传附件 `local/downloads/terminal/c-frame.png`。下载到 `local/downloads/terminal/c-video.mp4`。
+上传附件 `local/downloads/terminal/c-frame.png`。下载到 `local/downloads/terminal/c_南区-通道P03_空场无人.mp4`。
 
 提示词「工业园，机位南区-通道P03，C 在南厂房门外朝南，覆盖独立通道。16:9，固定高位斜俯拍安防摄像头，保留完整通行区域和画面左右边界，普通照明，轻压缩，无运镜、无切镜、无真实标识。以附件空场作为首帧。有人物参考时复用同一服装、体型、鞋和包。全程无人生成单段 10 秒录像，锁定背景、曝光和透视，全程无声，不绘制时钟。」
 

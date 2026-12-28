@@ -51,14 +51,14 @@ python3 数据集生成研究/workflow.py chain ego
 4. **抽帧验片与重试**：用 `ffmpeg` 按 0.5–1 秒步长导出接触表目视核对背景锁定、人物一致性和入出画触边。不合格时保留原件，新建聊天并附提示词文档中的重试补充句重新生成（单项最多重试 2 次）。
 5. **权限与安全边界**：遇到登录、验证码、浏览器原生权限弹窗（如通知权限）、付费、升级或额度提示立即停手交由用户处理，不通过 CDP 修改浏览器权限；全部完成后执行 `task.finish({ keep: [] })`。
 
-素材下载到 `local/downloads/chain/` 后，按实际路径、服务与生成时间登记并打包：
+素材下载到 `local/downloads/chain/` 后（视频按 `<cam_id>_<机位名>_<角色>.mp4` 命名，如 `a_A区-大厅A01_目标.mp4`、`b_北区-车棚口P02_目标终点.mp4`、`c_南区-通道P03_空场无人.mp4`），按实际路径、服务与生成时间登记并打包：
 
 ```sh
 research="$PWD/数据集生成研究"
 downloads="$research/local/downloads/chain"
 python3 "$research/workflow.py" chain collect a reference "$downloads/reference.png" --service ChatGPT --generated-at 2026-01-01T08:00:00+08:00
 python3 "$research/workflow.py" chain collect a frame "$downloads/a-frame.png" --service ChatGPT --generated-at 2026-01-01T08:01:00+08:00
-python3 "$research/workflow.py" chain collect a video "$downloads/a-video.mp4" --service Gemini --generated-at 2026-01-01T08:03:00+08:00
+python3 "$research/workflow.py" chain collect a video "$downloads/a_A区-大厅A01_目标.mp4" --service Gemini --generated-at 2026-01-01T08:03:00+08:00
 python3 "$research/workflow.py" chain plan
 python3 "$research/workflow.py" chain pack
 sh 3.1/run.sh --data "$research/local/runs/chain/tracking"
