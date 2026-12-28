@@ -10,32 +10,23 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- 顶栏 56px -->
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand">
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <path d="M2 6V2H6" stroke="#4DD9F5" stroke-width="1.75" stroke-linecap="square"/>
-            <path d="M14 2H18V6" stroke="#4DD9F5" stroke-width="1.75" stroke-linecap="square"/>
-            <path d="M18 14V18H14" stroke="#4DD9F5" stroke-width="1.75" stroke-linecap="square"/>
-            <path d="M6 18H2V14" stroke="#4DD9F5" stroke-width="1.75" stroke-linecap="square"/>
+            <path d="M2 6V2H6M14 2H18V6M18 14V18H14M6 18H2V14" stroke="#4DD9F5" stroke-width="1.75" stroke-linecap="square"/>
             <circle cx="10" cy="10" r="2.2" fill="#4DD9F5"/>
           </svg>
           <span class="brand-title">Tracking 3.1</span>
         </div>
-
         <nav class="topnav" aria-label="主导航">
           <button id="navWorkbench" type="button" class="nav-tab" aria-current="page">查找工作台</button>
           <button id="navCameras" type="button" class="nav-tab">摄像头管理</button>
         </nav>
       </div>
-
-      <div class="topbar-right">
-        <span id="topologyBadge" class="env-badge tabular-nums">本机服务</span>
-      </div>
+      <div class="topbar-right"><span id="topologyBadge" class="env-badge tabular-nums">本机服务</span></div>
     </header>
 
-    <!-- 全局显式错误/告警横幅（绝不静默吞错） -->
     <div id="errorBanner" class="error-banner" role="alert" hidden>
       <div class="error-banner-body">
         <span class="error-dot" aria-hidden="true"></span>
@@ -43,16 +34,13 @@
       </div>
       <div class="error-banner-actions">
         <button id="errorActionBtn" type="button" class="btn btn-sm btn-ghost" hidden></button>
+        <button id="errorActionBtn2" type="button" class="btn btn-sm btn-outline-cyan" hidden></button>
         <button id="errorDismissBtn" type="button" class="btn btn-sm btn-ghost" aria-label="关闭提示">关闭</button>
       </div>
     </div>
 
-    <!-- ========================================================= -->
-    <!-- 视图一：查找工作台（含同页带框精查模式 V3 01 & V3 03）       -->
-    <!-- ========================================================= -->
+    <!-- 视图一：查找工作台（含同页带框精查模式 V3 01 & V3 03） -->
     <main id="workView" class="main-wrap mode-workbench">
-
-      <!-- V3 01：顶部摘要一行（高 64px） -->
       <section id="summaryBar" class="summary-bar panel" aria-label="查找结果摘要">
         <div class="summary-left">
           <span id="statusDot" class="status-dot dot-idle" aria-hidden="true"></span>
@@ -62,9 +50,8 @@
           </div>
           <button id="summaryRetryBtn" type="button" class="btn btn-sm btn-outline-cyan" hidden>重试拉取结果</button>
         </div>
-
         <div id="lastSummary" class="summary-right" hidden>
-          <div class="last-primary" id="lastPrimaryWrap">
+          <div class="last-primary">
             <span class="last-label">最后出现</span>
             <button id="lastJumpBtn" type="button" class="last-jump-btn">
               <span id="lastCamName" class="last-cam"></span>
@@ -77,37 +64,29 @@
         <div id="idleMeta" class="summary-idle-meta mono tabular-nums">未运行</div>
       </section>
 
-      <!-- V3 03：同页精查顶部标题返回行 -->
       <section id="inspectHeader" class="inspect-header panel" aria-label="片段精查标题" hidden>
         <div class="inspect-header-left">
           <button id="backToWorkbenchBtn" type="button" class="btn-link">← 返回工作台</button>
           <span class="sep" aria-hidden="true">/</span>
           <h1 id="inspectTitle" class="inspect-title tabular-nums"></h1>
         </div>
-        <div class="inspect-header-right">
-          <span id="inspectStateBadge" class="state-pill tabular-nums"></span>
-        </div>
+        <div class="inspect-header-right"><span id="inspectStateBadge" class="state-pill tabular-nums"></span></div>
       </section>
 
-      <!-- 主交互网格：工作台模式为 3 栏 (272 / 1fr / 344)；精查模式为 2 栏 (1fr / 408) -->
-      <section id="workGrid" class="work-grid" aria-label="工作台主交互区">
-
+      <section class="work-grid" aria-label="工作台主交互区">
         <!-- 左栏 272px：查询条件 / 创建查找 -->
         <aside id="queryPanel" class="panel query-panel">
           <div class="panel-head">
             <h2 id="queryPanelTitle" class="section-title">创建查找</h2>
             <span id="seedShortBadge" class="mono tick muted tabular-nums"></span>
           </div>
-
           <form id="searchForm" class="query-form" novalidate>
             <div class="query-fields">
-              <!-- 起点机位 -->
               <div class="field">
                 <label for="seedSelect" class="field-label">起点机位</label>
                 <select id="seedSelect" class="input tabular-nums" required></select>
+                <div id="seedReadonlyPill" class="readonly-pill readonly-pill-lg tabular-nums" hidden></div>
               </div>
-
-              <!-- 单人参考裁图 -->
               <div class="field">
                 <span class="field-label">目标参考裁图（单人）</span>
                 <div class="ref-card">
@@ -118,25 +97,25 @@
                   <div class="ref-card-meta">
                     <span id="refStatusLabel" class="tick muted">仅提交单人裁区</span>
                     <div class="ref-card-btns">
-                      <button id="openCropModalBtn" type="button" class="btn btn-sm btn-overlay">选择参考</button>
+                      <button id="openCropModalBtn" type="button" class="btn btn-sm btn-overlay">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><polyline points="7 9 12 4 17 9"/><line x1="12" y1="4" x2="12" y2="16"/></svg>
+                        <span id="openCropModalLabel">选择参考</span>
+                      </button>
                     </div>
                   </div>
                 </div>
               </div>
-
-              <!-- 相似度阈值 + 日期/跨度 -->
               <div class="field-row-2">
                 <div class="field">
-                  <label for="thresholdInput" class="field-label">相似度阈值</label>
-                  <input id="thresholdInput" type="number" class="input mono tabular-nums" min="0.01" max="1" step="0.01" value="0.65" required>
-                </div>
-                <div class="field">
-                  <span class="field-label">日期基准</span>
+                  <span class="field-label">日期</span>
                   <div id="queryDateDisplay" class="readonly-pill mono tabular-nums">--</div>
                 </div>
+                <div class="field">
+                  <label for="thresholdInput" class="field-label">相似度阈值</label>
+                  <input id="thresholdInput" type="number" class="input mono tabular-nums" min="0.05" max="0.99" step="0.01" value="0.65" required>
+                  <div id="thresholdReadonlyPill" class="readonly-pill mono tabular-nums" hidden>0.65</div>
+                </div>
               </div>
-
-              <!-- 快捷时窗：整段 vs 自定义 -->
               <div class="field">
                 <span class="field-label">快捷时窗</span>
                 <div class="seg-2" role="group" aria-label="时窗模式">
@@ -144,8 +123,6 @@
                   <button id="winCustomBtn" type="button" class="seg-btn">自定义</button>
                 </div>
               </div>
-
-              <!-- 时间范围展示与自定义编辑 -->
               <div class="field">
                 <span class="field-label">时间范围</span>
                 <div id="windowSummaryBox" class="window-summary">
@@ -153,14 +130,8 @@
                   <div id="windowBasisText" class="tick muted tabular-nums">等待机位配置</div>
                 </div>
                 <div id="customWindowInputs" class="custom-window-inputs" hidden>
-                  <label class="sub-field">
-                    <span class="micro muted">开始时间</span>
-                    <input id="startInput" type="datetime-local" step="1" class="input input-sm mono tabular-nums" required>
-                  </label>
-                  <label class="sub-field">
-                    <span class="micro muted">结束时间</span>
-                    <input id="endInput" type="datetime-local" step="1" class="input input-sm mono tabular-nums" required>
-                  </label>
+                  <label class="sub-field"><span class="micro muted">开始时间</span><input id="startInput" type="datetime-local" step="1" class="input input-sm mono tabular-nums" required></label>
+                  <label class="sub-field"><span class="micro muted">结束时间</span><input id="endInput" type="datetime-local" step="1" class="input input-sm mono tabular-nums" required></label>
                 </div>
                 <div id="windowWarnBox" class="window-warn" hidden>
                   <span id="windowWarnText"></span>
@@ -168,38 +139,30 @@
                 </div>
               </div>
             </div>
-
             <div class="query-actions">
               <button id="searchSubmitBtn" type="submit" class="btn btn-primary btn-block">开始查找</button>
-              <button id="editCondBtn" type="button" class="btn btn-overlay btn-block" hidden>修改条件并重查</button>
+              <button id="editCondBtn" type="button" class="btn btn-overlay btn-block" hidden>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>修改条件</span>
+              </button>
             </div>
           </form>
         </aside>
 
         <!-- 中栏（精查时展开为左主栏）：单视频播放器 -->
-        <section id="playerPanel" class="panel player-panel" aria-label="主视频播放器">
+        <section class="panel player-panel" aria-label="主视频播放器">
           <div id="playerHeader" class="panel-head player-head">
             <h2 id="viewTitle" class="section-title tabular-nums">当前查看录像</h2>
             <span id="playerMetaBadge" class="mono tick muted tabular-nums">16:9 原生画幅</span>
           </div>
-
-          <!-- 16:9 监控画面容器（控制条在外部下方，绝不遮挡画面） -->
-          <div id="playerViewport" class="player-viewport">
-            <div id="videoStage" class="video-stage">
+          <div class="player-viewport">
+            <div class="video-stage">
               <video id="video" muted playsinline preload="metadata"></video>
-              <div id="videoPlaceholder" class="video-placeholder">
-                <span>请选择已绑定录像的机位或片段</span>
-              </div>
-              <!-- 跟踪框叠层 -->
-              <div id="trackBox" class="track-box" hidden>
-                <span id="trackBoxLabel" class="track-box-label">跟踪框 · 待核对</span>
-              </div>
-              <!-- 触发提示徽章（左上/右上） -->
+              <div id="videoPlaceholder" class="video-placeholder"><span>请选择已绑定录像的机位或片段</span></div>
+              <div id="trackBox" class="track-box" hidden><span id="trackBoxLabel" class="track-box-label">跟踪框 · 待核对</span></div>
               <div id="edgeNotice" class="edge-notice" hidden role="status"></div>
             </div>
           </div>
-
-          <!-- 工作台控制条 -->
           <div id="workbenchControls" class="player-controls">
             <div class="controls-left">
               <button id="wbTogglePlayBtn" type="button" class="btn btn-sm btn-overlay">▶ 播放</button>
@@ -208,11 +171,12 @@
               <button id="wbRateBtn" type="button" class="btn btn-sm btn-overlay mono tabular-nums" title="切换播放倍速">1×</button>
             </div>
             <div class="controls-right">
-              <button id="enterInspectBtn" type="button" class="btn btn-primary" disabled>精查片段</button>
+              <button id="enterInspectBtn" type="button" class="btn btn-primary" disabled>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+                <span>精查片段</span>
+              </button>
             </div>
           </div>
-
-          <!-- 精查模式控制条与离散采样尺（V3 03） -->
           <div id="inspectControlsWrap" class="inspect-controls-wrap" hidden>
             <div class="inspect-controls-row">
               <div class="controls-group">
@@ -231,8 +195,6 @@
                 <button id="insNextPointBtn" type="button" class="btn btn-sm btn-overlay">下一个点</button>
               </div>
             </div>
-
-            <!-- 离散框采样时间尺 -->
             <div class="sample-ruler-box">
               <div class="sample-ruler-head">
                 <span id="rulerSummary" class="tick muted tabular-nums">离散框采样时间尺</span>
@@ -240,9 +202,7 @@
               </div>
               <div id="sampleRulerTrack" class="sample-ruler-track" role="group" aria-label="离散框采样点">
                 <div id="sampleTicksLayer" class="sample-ticks-layer"></div>
-                <div id="sampleEmptyZone" class="sample-empty-zone" hidden>
-                  <span class="micro muted">无框（不插值）</span>
-                </div>
+                <div id="sampleEmptyZone" class="sample-empty-zone" hidden><span class="micro muted">无框（不插值）</span></div>
                 <div id="rulerPlayhead" class="ruler-playhead" hidden></div>
               </div>
               <div id="sampleRulerTicks" class="sample-ruler-scale mono tick muted tabular-nums"></div>
@@ -257,29 +217,21 @@
               <h2 class="section-title">核对队列</h2>
               <span id="queueCounts" class="tick muted tabular-nums">等待查找结果</span>
             </div>
-            <select id="clipCamFilter" class="input input-sm queue-select" aria-label="按机位筛选">
-              <option value="">全部机位</option>
-            </select>
+            <select id="clipCamFilter" class="input input-sm queue-select" aria-label="按机位筛选"><option value="">全部机位</option></select>
           </div>
-
-          <div id="queueStateTabs" class="queue-filter-bar" role="group" aria-label="按审核状态筛选">
-            <button type="button" class="chip active" data-filter="all">全部</button>
-            <button type="button" class="chip" data-filter="pending">待核对</button>
-            <button type="button" class="chip" data-filter="confirmed">已确认</button>
-            <button type="button" class="chip" data-filter="excluded">已排除</button>
+          <div class="queue-toolbar">
+            <div id="queueStateTabs" class="queue-filter-bar" role="group" aria-label="按审核状态筛选">
+              <button type="button" class="chip active" data-filter="all">全部</button>
+              <button type="button" class="chip" data-filter="pending">待核对</button>
+              <button type="button" class="chip" data-filter="confirmed">已确认</button>
+              <button type="button" class="chip" data-filter="excluded">已排除</button>
+            </div>
+            <div class="queue-rerank-inline">
+              <label class="rerank-toggle" for="rerankFeedbackToggle"><input id="rerankFeedbackToggle" type="checkbox"><span>反馈重排</span></label>
+              <span id="rerankStatusHint" class="micro muted tabular-nums" hidden>默认时间序</span>
+            </div>
           </div>
-
-          <div id="queueRerankBar" class="queue-rerank-bar">
-            <label class="rerank-toggle" for="rerankFeedbackToggle">
-              <input id="rerankFeedbackToggle" type="checkbox">
-              <span>反馈重排</span>
-            </label>
-            <span id="rerankStatusHint" class="micro muted tabular-nums">默认时间序</span>
-          </div>
-
-          <div id="queueList" class="queue-list v3-scroll">
-            <div class="empty-box">提交单人参考后生成候选片段</div>
-          </div>
+          <div id="queueList" class="queue-list v3-scroll"><div class="empty-box">提交单人参考后生成候选片段</div></div>
         </aside>
 
         <!-- 右栏 408px（精查模式 V3 03）：核对这一段 -->
@@ -289,26 +241,16 @@
               <h2 class="section-title">核对这一段</h2>
               <span id="inspectCamCode" class="mono tick cyan tabular-nums"></span>
             </div>
-
-            <!-- 查询参考图 vs 本段裁图 -->
             <div class="compare-grid">
               <div class="compare-card">
                 <span class="tick muted">查询参考图</span>
-                <div class="compare-img-box">
-                  <img id="inspectRefImg" hidden alt="查询参考图">
-                  <span id="inspectRefEmpty" class="micro muted">当前会话未缓存该任务提交的参考图</span>
-                </div>
+                <div class="compare-img-box"><img id="inspectRefImg" hidden alt="查询参考图"><span id="inspectRefEmpty" class="micro muted">当前会话未缓存该任务提交的参考图</span></div>
               </div>
               <div class="compare-card">
                 <span class="tick muted">本段裁图</span>
-                <div class="compare-img-box active">
-                  <img id="inspectClipImg" hidden alt="本段代表性裁图">
-                  <span id="inspectClipEmpty" class="micro muted">无采样裁图</span>
-                </div>
+                <div class="compare-img-box active"><img id="inspectClipImg" hidden alt="本段代表性裁图"><span id="inspectClipEmpty" class="micro muted">无采样裁图</span></div>
               </div>
             </div>
-
-            <!-- 最多 4 张代表性采样 -->
             <div class="samples-section">
               <div class="samples-head">
                 <span class="tick muted">代表性采样（最多 4 张）</span>
@@ -316,24 +258,17 @@
               </div>
               <div id="inspectSamplesGrid" class="samples-grid"></div>
             </div>
-
-            <!-- 外观相似度 -->
             <div class="score-bar">
               <span class="body-text tabular-nums">外观相似度 <strong id="inspectScoreVal" class="mono cyan">--</strong></span>
               <span class="tick muted">仅供核对</span>
             </div>
-
-            <!-- 触发与接力说明卡 -->
             <div class="relay-card">
               <span class="tick muted relay-card-title">触发与接力</span>
               <div id="inspectRelayList" class="relay-list"></div>
             </div>
           </div>
-
-          <!-- 底部固定操作区 -->
           <div id="inspectActionBox" class="inspect-actions"></div>
         </aside>
-
       </section>
 
       <!-- V3 01：下方整宽两级「轨迹时间轴」 -->
@@ -351,24 +286,12 @@
             <span class="legend-item green">✓ 已确认</span>
           </div>
         </div>
-
-        <!-- 上带：固定线性比例全程总览 -->
         <div class="overview-wrap">
-          <div id="overviewTrack" class="overview-track" role="group" aria-label="全程线性总览">
-            <div id="overviewPlayhead" class="overview-playhead" hidden></div>
-          </div>
+          <div id="overviewTrack" class="overview-track" role="group" aria-label="全程线性总览"><div id="overviewPlayhead" class="overview-playhead" hidden></div></div>
           <div id="overviewScale" class="overview-scale mono tick muted tabular-nums"></div>
         </div>
-
-        <!-- 下带：严格按后端 nodes 渲染的分组卡片 + >30s 断轴 // -->
-        <div class="nodes-scroll v3-scroll">
-          <div id="nodesRow" class="nodes-row">
-            <div class="nodes-empty">等待开始查找…</div>
-          </div>
-        </div>
-
-        <!-- 轴内底部状态反馈条 -->
-        <div id="timelineFooter" class="timeline-footer tick">
+        <div class="nodes-scroll v3-scroll"><div id="nodesRow" class="nodes-row"><div class="nodes-empty">等待开始查找…</div></div></div>
+        <div class="timeline-footer tick">
           <span id="timelineFeedback" class="muted tabular-nums">按起点与出向邻接追踪，审核改动自动同步版本</span>
           <button id="timelineUndoBtn" type="button" class="btn-link-sm" hidden>撤回</button>
         </div>
@@ -378,23 +301,15 @@
       <section id="logsSection" class="logs-section" aria-label="查找日志">
         <button id="logsToggleBtn" type="button" class="logs-toggle panel" aria-expanded="false">
           <span id="logsToggleLabel" class="body-text muted tabular-nums">查找日志 0 条（点击展开）</span>
-          <svg class="chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <polyline points="6 9 12 15 18 9"/>
-          </svg>
+          <svg class="chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
-        <div id="logsDrawer" class="logs-drawer panel v3-scroll" hidden>
-          <ol id="logsList" class="logs-list mono tick muted tabular-nums"></ol>
-        </div>
+        <div id="logsDrawer" class="logs-drawer panel v3-scroll" hidden><ol id="logsList" class="logs-list mono tick muted tabular-nums"></ol></div>
       </section>
 
-      <!-- V3 03：精查底部同链相邻片段快捷切换条 -->
       <section id="inspectBottomBar" class="inspect-bottom-bar panel" aria-label="邻近片段快捷切换" hidden></section>
-
     </main>
 
-    <!-- ========================================================= -->
-    <!-- 视图二：摄像头管理与自适应双层拓扑（V3 04）                 -->
-    <!-- ========================================================= -->
+    <!-- 视图二：摄像头管理与自适应双层拓扑（V3 04） -->
     <main id="camerasView" class="main-wrap cameras-view" hidden>
       <section class="cameras-header" aria-label="摄像头管理页头">
         <div class="cameras-title-col">
@@ -410,7 +325,6 @@
       </section>
 
       <section class="cameras-grid" aria-label="双层拓扑与机位编辑">
-        <!-- 左侧：自适应拓扑图 -->
         <div class="panel topology-panel">
           <div class="topology-head">
             <h2 id="topologyTitle" class="section-title">有向邻接拓扑图</h2>
@@ -423,14 +337,13 @@
           <div id="topologyStage" class="topology-stage v3-scroll"></div>
         </div>
 
-        <!-- 右侧 416px：单机位编辑抽屉 -->
-        <aside id="cameraEditorPanel" class="panel editor-panel" aria-label="单机位配置编辑">
+        <aside class="panel editor-panel" aria-label="单机位配置编辑">
           <div id="cameraEditorEmpty" class="empty-box">点击左侧拓扑中的机位进行编辑，或点击「添加摄像头」</div>
           <div id="cameraEditorContent" class="editor-content" hidden>
             <div class="editor-head">
               <div class="editor-head-row">
                 <h2 id="editorTitle" class="section-title">机位详情</h2>
-                <span id="editorSourceBadge" class="source-pill">MP4</span>
+                <span id="editorSourceBadge" class="source-pill editing">当前编辑</span>
               </div>
               <div class="editor-rel-row">
                 <span id="editorInBadge" class="rel-pill mono muted">入向：无</span>
@@ -438,72 +351,51 @@
                 <span id="editorDurBadge" class="rel-pill mono muted tabular-nums" hidden></span>
               </div>
             </div>
-
             <div class="editor-fields">
-              <div class="field-row-cam">
-                <div class="field">
-                  <label for="camNameInput" class="field-label">机位名称</label>
-                  <input id="camNameInput" type="text" class="input" placeholder="如：1F-上行扶梯口M04">
-                </div>
-                <div class="field field-floor">
-                  <label for="camFloorInput" class="field-label">楼层（可选）</label>
-                  <input id="camFloorInput" type="text" class="input mono" placeholder="如 1F">
-                </div>
-              </div>
-
+              <div class="field"><label for="camNameInput" class="field-label">名称</label><input id="camNameInput" type="text" class="input" placeholder="如：1F-上行扶梯口M04"></div>
+              <div class="field"><label for="camRecordedInput" class="field-label">录像起始时间</label><input id="camRecordedInput" type="datetime-local" step="1" class="input mono tabular-nums"></div>
               <div class="field">
-                <label for="camRecordedInput" class="field-label">录像起始时间</label>
-                <input id="camRecordedInput" type="datetime-local" step="1" class="input mono tabular-nums">
-              </div>
-
-              <!-- 来源二选一互斥（彻底避免 422 SOURCE_CONFLICT） -->
-              <div class="field">
-                <span class="field-label">视频来源（二选一互斥）</span>
-                <div class="seg-2" role="group" aria-label="来源类型">
-                  <button id="srcModeFileBtn" type="button" class="seg-btn active">本地 MP4 录像</button>
-                  <button id="srcModeRtspBtn" type="button" class="seg-btn">RTSP 实时流</button>
-                </div>
-              </div>
-
-              <!-- 本地 MP4 面板 -->
-              <div id="fileSourceBox" class="source-box">
-                <div class="file-source-row">
-                  <div class="file-source-info">
-                    <span id="camFileStatus" class="tick tabular-nums">未绑定 MP4</span>
-                    <span id="camFileSub" class="micro muted">单份 MP4 文件，上传后保存生效</span>
-                  </div>
-                  <div class="file-source-btns">
-                    <input id="camFileInput" type="file" accept="video/mp4" hidden>
-                    <button id="camUploadBtn" type="button" class="btn btn-sm btn-overlay">上传 MP4</button>
-                    <button id="camClearFileBtn" type="button" class="btn btn-sm btn-ghost" hidden>清除</button>
+                <span class="field-label">录像素材（单份 MP4）</span>
+                <div id="fileSourceBox" class="source-box source-box-overlay">
+                  <div class="file-source-row">
+                    <div class="file-source-info">
+                      <span id="camFileStatus" class="tick tabular-nums">未绑定 MP4</span>
+                      <span id="camFileSub" class="micro muted">单份 MP4 文件，上传后保存生效</span>
+                    </div>
+                    <div class="file-source-btns">
+                      <input id="camFileInput" type="file" accept="video/mp4" hidden>
+                      <button id="camUploadBtn" type="button" class="btn btn-sm btn-panel">上传 MP4</button>
+                      <button id="camClearFileBtn" type="button" class="btn btn-sm btn-ghost" hidden>清除</button>
+                    </div>
                   </div>
                 </div>
               </div>
-
-              <!-- RTSP 实时流面板 -->
-              <div id="rtspSourceBox" class="source-box" hidden>
-                <div class="field">
-                  <label for="camStreamInput" class="field-label">无凭据 RTSP 转发地址</label>
-                  <input id="camStreamInput" type="text" class="input mono" placeholder="rtsp://127.0.0.1:8554/cam1">
-                  <span class="micro muted">仅支持无账号密码的 rtsp:// 地址；启用 RTSP 时将自动清除已绑 MP4</span>
+              <details id="rtspDetails" class="rtsp-details">
+                <summary class="rtsp-summary tick muted">
+                  <span id="rtspSummaryText">无凭据 RTSP · 按需采集（未启用）</span>
+                  <svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                </summary>
+                <div id="rtspSourceBox" class="rtsp-body">
+                  <div class="field">
+                    <div class="neighbors-head">
+                      <label for="camStreamInput" class="field-label">无凭据 RTSP 转发地址</label>
+                      <button id="camClearStreamBtn" type="button" class="btn-link-sm" hidden>清除 RTSP</button>
+                    </div>
+                    <input id="camStreamInput" type="text" class="input mono" placeholder="rtsp://127.0.0.1:8554/cam1">
+                    <span class="micro muted">仅支持无账号密码的 rtsp:// 地址；填写后自动清除已绑 MP4，清空即切回 MP4</span>
+                  </div>
+                  <div class="field">
+                    <label for="camDurationInput" class="field-label">按需采集秒数（1–300）</label>
+                    <input id="camDurationInput" type="number" class="input mono tabular-nums" min="1" max="300" step="1" value="20">
+                  </div>
                 </div>
-                <div class="field">
-                  <label for="camDurationInput" class="field-label">按需采集秒数（1–300）</label>
-                  <input id="camDurationInput" type="number" class="input mono tabular-nums" min="1" max="300" step="1" value="20">
-                </div>
-              </div>
-
-              <!-- 出向邻接配置 -->
+              </details>
               <div class="field">
-                <div class="neighbors-head">
-                  <span class="field-label">出向邻接配置</span>
-                  <span id="camNeighborsCount" class="tick muted tabular-nums">已选 0 路</span>
-                </div>
+                <div class="neighbors-head"><span class="field-label">出向邻接配置</span><span id="camNeighborsCount" class="tick muted tabular-nums">已选 0 路</span></div>
                 <input id="neighborSearchInput" type="search" class="input input-sm" placeholder="筛选机位编号或名称…">
                 <div id="neighborCheckList" class="neighbor-list v3-scroll"></div>
               </div>
             </div>
-
             <div class="editor-footer">
               <div id="removeConfirmBox" class="remove-confirm" hidden>
                 <p id="removeConfirmText" class="tick"></p>
@@ -520,11 +412,9 @@
     </main>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- 弹层：单人参考图裁图确认（V3 02）                           -->
-  <!-- ========================================================= -->
+  <!-- 弹层：单人参考图裁图确认（V3 02） -->
   <div id="cropModalBackdrop" class="modal-backdrop" hidden>
-    <section id="cropModal" class="crop-modal" role="dialog" aria-modal="true" aria-labelledby="cropModalTitle">
+    <section class="crop-modal" role="dialog" aria-modal="true" aria-labelledby="cropModalTitle">
       <header class="modal-head">
         <div>
           <h2 id="cropModalTitle" class="page-title">只保留一个人</h2>
@@ -532,24 +422,19 @@
         </div>
         <button id="cropCloseBtn" type="button" class="icon-btn" aria-label="关闭弹窗">×</button>
       </header>
-
       <div class="modal-tabs" role="tablist">
         <button id="cropTabUpload" type="button" class="modal-tab active" role="tab" aria-selected="true">上传照片</button>
         <button id="cropTabVideo" type="button" class="modal-tab" role="tab" aria-selected="false">在录像中框选</button>
       </div>
-
       <div class="modal-body">
-        <!-- 左侧 60%：原图与交互选区 -->
         <div class="crop-stage-panel">
           <input id="photoFileInput" type="file" accept="image/*" hidden>
-
           <div id="cropUploadPrompt" class="crop-empty-prompt">
             <p class="body-text">选择一张包含目标人物的照片，或在上方切换「在录像中框选」</p>
             <button id="pickPhotoBtn" type="button" class="btn btn-overlay">选择本地照片</button>
           </div>
-
           <div id="cropCanvasWrap" class="crop-canvas-wrap" hidden>
-            <div id="cropImageFrame" class="crop-image-frame">
+            <div class="crop-image-frame">
               <img id="cropSourceImg" class="crop-source-img" alt="待裁切原图" draggable="false">
               <div id="cropOverlay" class="crop-overlay">
                 <div id="cropRect" class="crop-rect">
@@ -561,36 +446,18 @@
               </div>
             </div>
           </div>
-
-          <div id="cropStageHint" class="crop-stage-hint tick muted" hidden>
-            拖动青框可移动位置，拖动四角可调整范围，或在画面空白处重新框选
-          </div>
+          <div id="cropStageHint" class="crop-stage-hint tick muted" hidden>拖动青框可移动位置，拖动四角可调整范围，或在画面空白处重新框选</div>
         </div>
-
-        <!-- 右侧 40%：实时单人裁图预览 -->
         <div class="crop-preview-panel">
           <div class="crop-preview-top">
-            <div class="panel-head">
-              <h3 class="section-title">实际用于查找的图</h3>
-              <span class="cyan-pill">仅提交右侧裁图</span>
-            </div>
-
-            <div class="crop-preview-box">
-              <canvas id="cropPreviewCanvas" width="220" height="300"></canvas>
-              <span id="cropPreviewEmpty" class="tick muted">请先选择图片并框选单人</span>
-            </div>
-
+            <div class="panel-head"><h3 class="section-title">实际用于查找的图</h3><span class="cyan-pill">仅提交右侧裁图</span></div>
+            <div class="crop-preview-box"><canvas id="cropPreviewCanvas" width="220" height="300"></canvas><span id="cropPreviewEmpty" class="tick muted">请先选择图片并框选单人</span></div>
             <div id="cropDimInfo" class="micro mono muted tabular-nums"></div>
-            <p class="body-text muted">仅提交右侧单人裁区以防多人/双视图混叠。优先选同一监控环境下的清晰画面。</p>
+            <p class="body-text muted">多人同框容易混入相似外观。优先选同一监控环境下的清晰画面。</p>
           </div>
-
-          <label class="crop-full-toggle">
-            <input id="cropFullCheck" type="checkbox">
-            <span class="tick muted">整图仅一人（可选，直接使用整张图）</span>
-          </label>
+          <label class="crop-full-toggle"><input id="cropFullCheck" type="checkbox"><span class="tick muted">整图仅一人（可选）</span></label>
         </div>
       </div>
-
       <footer class="modal-foot">
         <div class="modal-foot-left">
           <button id="cropRepickBtn" type="button" class="btn btn-overlay">重新选图</button>
@@ -598,14 +465,13 @@
           <button id="cropResetRectBtn" type="button" class="btn btn-overlay">重画选区</button>
         </div>
         <div class="modal-foot-right">
-          <button id="cropCancelBtn" type="button" class="btn btn-ghost">取消</button>
+          <button id="cropCancelBtn" type="button" class="btn btn-panel">取消</button>
           <button id="cropApplyBtn" type="button" class="btn btn-primary" disabled>使用这张裁图</button>
         </div>
       </footer>
     </section>
   </div>
 
-  <!-- 离开摄像头管理未保存提示弹层 -->
   <div id="leaveConfirmBackdrop" class="modal-backdrop" hidden>
     <section class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="leaveConfirmTitle">
       <h2 id="leaveConfirmTitle" class="section-title">摄像头配置有未保存修改</h2>
@@ -617,7 +483,6 @@
     </section>
   </div>
 
-  <!-- 轻量 Toast 反馈 -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

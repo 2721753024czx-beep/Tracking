@@ -1630,5 +1630,794 @@ class FusionCoreAndFeedbackTests(unittest.TestCase):
             self.assertEqual(c['feedback_delta'], 0.0)
 
 
+class Wave3IndexStoreAndAlgoTests(unittest.TestCase):
+    @staticmethod
+    def _make_run(run_start, req_end, *, eof=True, total_grabbed=12, score_vec=(0.9, 0.4358899, 0.0, 0.0)):
+        import numpy as np
+        from index_store import IndexRun
+
+        v0 = np.asarray(score_vec, dtype=np.float32)
+        v0 = v0 / np.linalg.norm(v0)
+        v1 = np.asarray([0.2, 0.9797959, 0.0, 0.0], dtype=np.float32)
+        v1 = v1 / np.linalg.norm(v1)
+        return IndexRun(
+            run_start=float(run_start),
+            req_end=float(req_end),
+            eof=bool(eof),
+            total_grabbed=int(total_grabbed),
+            sampled_times=np.asarray([run_start, run_start + 0.25, run_start + 0.5, run_start + 0.75], dtype=np.float64),
+            track_tids=np.asarray([1, 2], dtype=np.int32),
+            proto_matrix=np.ascontiguousarray(np.vstack([v0, v0, v1]), dtype=np.float32),
+            proto_offsets=np.asarray([0, 2], dtype=np.int64),
+            feature_matrix=np.ascontiguousarray(np.vstack([v0, v1]), dtype=np.float32),
+            point_offsets=np.asarray([0, 2, 4], dtype=np.int64),
+            point_fidx=np.asarray([0, 1, 2, 3], dtype=np.int32),
+            point_times=np.asarray([run_start, run_start + 0.25, run_start + 0.5, run_start + 0.75], dtype=np.float64),
+            point_boxes=np.asarray([
+                [40.0, 20.0, 50.0, 60.0],
+                [88.0, 20.0, 98.0, 60.0],
+                [20.0, 20.0, 30.0, 60.0],
+                [30.0, 20.0, 40.0, 60.0],
+            ], dtype=np.float32),
+            point_dims=np.asarray([[100, 100]] * 4, dtype=np.int32),
+            point_flags=np.asarray([0, 0, 0, 1], dtype=np.uint8),
+            sample_offsets=np.asarray([0, 1, 2], dtype=np.int64),
+            sample_fidx=np.asarray([0, 2], dtype=np.int32),
+            sample_times=np.asarray([run_start, run_start + 0.5], dtype=np.float64),
+            sample_quals=np.asarray([0.9, 0.7], dtype=np.float64),
+            sample_confs=np.asarray([0.95, 0.85], dtype=np.float64),
+            sample_flags=np.asarray([0, 0], dtype=np.uint8),
+            sample_orders=np.asarray([0, 0], dtype=np.int32),
+            sample_vecs=np.ascontiguousarray(np.vstack([v0, v1]), dtype=np.float32),
+            sample_jpegs=('data:image/jpeg;base64,AAAA', 'data:image/jpeg;base64,BBBB'),
+        )
+
+    def _assert_run_byte_equal(self, a, b):
+        from index_store import _NPY_FIELDS
+
+        self.assertEqual(a.run_start, b.run_start)
+        self.assertEqual(a.req_end, b.req_end)
+        self.assertEqual(a.eof, b.eof)
+        self.assertEqual(a.total_grabbed, b.total_grabbed)
+        self.assertEqual(a.sample_jpegs, b.sample_jpegs)
+        for field in _NPY_FIELDS:
+            arr_a, arr_b = getattr(a, field), getattr(b, field)
+            self.assertEqual(arr_a.dtype, arr_b.dtype, field)
+            self.assertEqual(arr_a.shape, arr_b.shape, field)
+            self.assertEqual(arr_a.tobytes(), arr_b.tobytes(), field)
+
+    def test_index_store_cold_mem_disk_parity_and_earlier_run_dominates(self):
+        import tempfile
+        from pathlib import Path
+        from index_store import IndexStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            media = Path(tmp) / 'cam01.mp4'
+            media.write_bytes(b'synthetic-mp4-content-' * 32)
+            idx_dir = Path(tmp) / '.index_cache'
+            calls = []
+
+            run_late = self._make_run(10.0, 20.0, eof=True, total_grabbed=40)
+            run_early = self._make_run(2.0, 20.0, eof=True, total_grabbed=80)
+
+            store1 = IndexStore(idx_dir)
+            got_cold, hit_cold = store1.get_or_build(
+                media, 10.0, 20.0, 'pv-test', lambda: (calls.append('late'), run_late)[1]
+            )
+            self.assertFalse(hit_cold)
+            self.assertEqual(calls, ['late'])
+            self._assert_run_byte_equal(got_cold, run_late)
+
+            # In-memory hot hit.
+            got_mem, hit_mem = store1.get_or_build(
+                media, 12.0, 18.0, 'pv-test', lambda: (calls.append('unexpected'), run_late)[1]
+            )
+            self.assertTrue(hit_mem)
+            self.assertEqual(calls, ['late'])
+            self._assert_run_byte_equal(got_mem, run_late)
+
+            # Cross-instance disk reload matches byte-for-byte.
+            store2 = IndexStore(idx_dir)
+            got_disk, hit_disk = store2.get_or_build(
+                media, 12.0, 18.0, 'pv-test', lambda: (calls.append('unexpected2'), run_late)[1]
+            )
+            self.assertTrue(hit_disk)
+            self.assertEqual(calls, ['late'])
+            self._assert_run_byte_equal(got_disk, run_late)
+
+            # Earlier-start Run dominates and replaces the later Run on disk and in memory.
+            got_early, hit_early = store2.get_or_build(
+                media, 2.0, 20.0, 'pv-test', lambda: (calls.append('early'), run_early)[1]
+            )
+            self.assertFalse(hit_early)
+            self.assertEqual(calls, ['late', 'early'])
+            self._assert_run_byte_equal(got_early, run_early)
+
+            run_dirs = [p for p in idx_dir.iterdir() if p.is_dir() and p.name.startswith('run_')]
+            self.assertEqual(len(run_dirs), 1)
+            store3 = IndexStore(idx_dir)
+            got_dom, hit_dom = store3.get_or_build(
+                media, 10.0, 20.0, 'pv-test', lambda: (calls.append('unexpected3'), run_late)[1]
+            )
+            self.assertTrue(hit_dom)
+            self.assertEqual(calls, ['late', 'early'])
+            self.assertEqual(got_dom.run_start, 2.0)
+            self._assert_run_byte_equal(got_dom, run_early)
+
+    def test_index_store_tamper_npy_and_mtime_invalidation_rebuild(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from index_store import IndexStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            media = Path(tmp) / 'cam02.mp4'
+            media.write_bytes(b'media-payload-' * 64)
+            idx_dir = Path(tmp) / '.index_cache'
+            build_count = 0
+
+            def build_fn():
+                nonlocal build_count
+                build_count += 1
+                return self._make_run(0.0, 10.0, total_grabbed=10 + build_count)
+
+            store1 = IndexStore(idx_dir)
+            r1, hit1 = store1.get_or_build(media, 0.0, 10.0, 'pv-test', build_fn)
+            self.assertFalse(hit1)
+            self.assertEqual(build_count, 1)
+
+            # Tamper a single byte in proto_matrix.npy -> verification fails and triggers rebuild.
+            run_dirs = [p for p in idx_dir.iterdir() if p.is_dir() and p.name.startswith('run_')]
+            self.assertEqual(len(run_dirs), 1)
+            npy_path = run_dirs[0] / 'proto_matrix.npy'
+            raw = bytearray(npy_path.read_bytes())
+            raw[-1] ^= 0xFF
+            npy_path.write_bytes(bytes(raw))
+
+            store2 = IndexStore(idx_dir)
+            r2, hit2 = store2.get_or_build(media, 0.0, 10.0, 'pv-test', build_fn)
+            self.assertFalse(hit2)
+            self.assertEqual(build_count, 2)
+            self.assertEqual(r2.total_grabbed, 12)
+            self.assertFalse(run_dirs[0].exists())
+
+            # Touching media mtime invalidates disk & memory cache and forces rebuild.
+            st = media.stat()
+            os.utime(media, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+            r3, hit3 = store2.get_or_build(media, 0.0, 10.0, 'pv-test', build_fn)
+            self.assertFalse(hit3)
+            self.assertEqual(build_count, 3)
+            self.assertEqual(r3.total_grabbed, 13)
+            self.assertNotEqual(r3.total_grabbed, r1.total_grabbed)
+
+            # Confirm the freshly rebuilt run reloads cleanly.
+            store3 = IndexStore(idx_dir)
+            r4, hit4 = store3.get_or_build(media, 0.0, 10.0, 'pv-test', build_fn)
+            self.assertTrue(hit4)
+            self.assertEqual(build_count, 3)
+            self._assert_run_byte_equal(r4, r3)
+
+    def test_index_store_cancel_no_partial_persist_and_invalidate_evict(self):
+        import tempfile
+        import threading
+        import uuid
+        from pathlib import Path
+        import vision as vision_mod
+        from index_store import IndexCancelledError, IndexStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mhex = uuid.uuid4().hex
+            media = Path(tmp) / f'{mhex}.mp4'
+            media.write_bytes(b'video-bytes-' * 40)
+            idx_dir = Path(tmp) / '.index_cache'
+            store = IndexStore(idx_dir)
+            build_calls = 0
+
+            # Pre-cancelled event never calls build_fn and leaves no files.
+            pre_cancel = threading.Event()
+            pre_cancel.set()
+            with self.assertRaises(IndexCancelledError):
+                store.get_or_build(
+                    media, 0.0, 10.0, 'pv-test',
+                    lambda: (_ for _ in ()).throw(AssertionError('must not build')),
+                    cancel_event=pre_cancel,
+                )
+            self.assertEqual(list(idx_dir.iterdir()) if idx_dir.exists() else [], [])
+
+            # Cancelled mid-build never persists partial run directories.
+            mid_cancel = threading.Event()
+
+            def cancelling_build():
+                nonlocal build_calls
+                build_calls += 1
+                mid_cancel.set()
+                return self._make_run(0.0, 10.0)
+
+            with self.assertRaises(IndexCancelledError):
+                store.get_or_build(media, 0.0, 10.0, 'pv-test', cancelling_build, cancel_event=mid_cancel)
+            self.assertEqual(build_calls, 1)
+            self.assertEqual(list(idx_dir.iterdir()) if idx_dir.exists() else [], [])
+
+            # Uncancelled build persists normally, then invalidate_media clears memory & disk.
+            _, hit = store.get_or_build(media, 0.0, 10.0, 'pv-test', lambda: self._make_run(0.0, 10.0))
+            self.assertFalse(hit)
+            self.assertEqual(len([p for p in idx_dir.iterdir() if p.name.startswith('run_')]), 1)
+            store.invalidate_media(media)
+            self.assertEqual([p for p in idx_dir.iterdir() if p.name.startswith('run_')], [])
+            _, hit_after_inv = store.get_or_build(media, 0.0, 10.0, 'pv-test', lambda: self._make_run(0.0, 10.0))
+            self.assertFalse(hit_after_inv)
+
+            # Vision.evict_media alias also removes cached disk entries.
+            fv = object.__new__(vision_mod.Vision)
+            fv._index_store = store
+            self.assertEqual(len([p for p in idx_dir.iterdir() if p.name.startswith('run_')]), 1)
+            fv.evict_media(media)
+            self.assertEqual([p for p in idx_dir.iterdir() if p.name.startswith('run_')], [])
+
+    def test_a01_chunked_micro_batch_parity_and_sample_pool_cap(self):
+        import threading
+        import numpy as np
+        import vision as vision_mod
+
+        rng = np.random.default_rng(7)
+        # Deterministic lightweight linear projection from image mean/std/channel stats -> 512 dims.
+        basis = rng.normal(size=(32, 512)).astype(np.float32)
+        seen_batch_sizes = []
+
+        adapter = object.__new__(vision_mod.OSNetORTAdapter)
+        adapter.batch_size = 32
+        adapter.lock = threading.Lock()
+        adapter.ort_session = None
+
+        def fake_run_locked(chunk):
+            seen_batch_sizes.append(int(chunk.shape[0]))
+            flat = chunk.reshape(chunk.shape[0], 32, -1).mean(axis=2)
+            return (flat @ basis).astype(np.float32)
+
+        adapter._run_locked = fake_run_locked
+        crops = [rng.integers(0, 256, size=(40 + i * 3, 20 + i * 2, 3), dtype=np.uint8) for i in range(11)]
+
+        seen_batch_sizes.clear()
+        micro = adapter.extract_batch_np(crops, batch_size=3)
+        self.assertEqual(seen_batch_sizes, [3, 3, 3, 2])
+
+        seen_batch_sizes.clear()
+        full = adapter.extract_batch_np(crops, batch_size=len(crops))
+        self.assertEqual(seen_batch_sizes, [11])
+
+        self.assertEqual(micro.shape, (11, 512))
+        self.assertTrue(np.allclose(micro, full, atol=1e-7))
+        self.assertTrue(np.allclose(np.linalg.norm(micro, axis=1), 1.0, atol=1e-12))
+
+        # Sample pool must never exceed SAMPLE_POOL_CAP (12).
+        self.assertEqual(vision_mod.SAMPLE_POOL_CAP, 12)
+        pool = vision_mod._SamplePool()
+        dummy_crop = np.full((16, 12, 3), 128, dtype=np.uint8)
+        dummy_vec = np.ones((4,), dtype=np.float32)
+        for i in range(30):
+            at_s = i * 0.4
+            qual = 0.2 if i % 5 == 0 else 0.9
+            pool.consider(i, at_s, qual, 0.85, i % 7 == 0, dummy_vec, dummy_crop, lambda _: f'jpg-{i}')
+            self.assertLessEqual(len(pool.items), 12)
+        self.assertEqual(len(pool.items), 12)
+
+    def test_a02_assign_person_slots_rejects_low_cosine_and_teleport(self):
+        import numpy as np
+        import vision as vision_mod
+
+        base_entry = {
+            'oid': 't1', 'start': 0.0, 'end': 1.0, 'frames': {0, 4},
+            'protos': np.asarray([[1.0, 0.0]], dtype=np.float64),
+            'first_center': (0.10, 0.50), 'last_center': (0.15, 0.50),
+        }
+        # Low cosine (0.40 < SLOT_REUSE_MIN_SIM=0.56) despite close position -> separate slot.
+        low_cos = {
+            'oid': 't2', 'start': 1.5, 'end': 2.5, 'frames': {6, 10},
+            'protos': np.asarray([[0.40, 0.9165]], dtype=np.float64),
+            'first_center': (0.16, 0.50), 'last_center': (0.18, 0.50),
+        }
+        slots_low = vision_mod.Vision._assign_person_slots([base_entry, low_cos])
+        self.assertNotEqual(slots_low['t1'], slots_low['t2'])
+
+        # Identical appearance but large teleport within CLIP_GAP (dist=0.80 > 0.15 + 0.60*0.5 = 0.45) -> separate slot.
+        teleport = {
+            'oid': 't3', 'start': 1.5, 'end': 2.5, 'frames': {6, 10},
+            'protos': np.asarray([[1.0, 0.0]], dtype=np.float64),
+            'first_center': (0.95, 0.50), 'last_center': (0.96, 0.50),
+        }
+        slots_tp = vision_mod.Vision._assign_person_slots([base_entry, teleport])
+        self.assertNotEqual(slots_tp['t1'], slots_tp['t3'])
+
+        # Compatible appearance and motion -> reuses slot.
+        compat = {
+            'oid': 't4', 'start': 1.5, 'end': 2.5, 'frames': {6, 10},
+            'protos': np.asarray([[0.90, 0.4359]], dtype=np.float64),
+            'first_center': (0.20, 0.50), 'last_center': (0.22, 0.50),
+        }
+        slots_ok = vision_mod.Vision._assign_person_slots([base_entry, compat])
+        self.assertEqual(slots_ok['t1'], slots_ok['t4'])
+
+    def test_a03_loop_reentry_preserves_first_occluded_exit(self):
+        exit_boxes = [
+            [3.75, 0.49, 0.37, 0.60, 0.84, 1],
+            [4.00, 0.53, 0.37, 0.64, 0.83, 1],
+            [4.25, 0.57, 0.36, 0.67, 0.80, 1],
+            [4.50, 0.61, 0.36, 0.71, 0.78, 1],
+            [4.75, 0.65, 0.35, 0.74, 0.77, 1],
+        ]
+        # Edge reentry after gap=3.25s (CLIP_GAP < 3.25 <= LOOP_REENTRY_GAP) preserves first occluded exit.
+        first_occ = dict(start=1.5, end=4.75, edge=None, person_slot=0, boxes=exit_boxes)
+        edge_reentry = dict(start=8.0, end=10.0, edge=None, person_slot=0,
+                            boxes=[[8.0, 0.01, 0.35, 0.11, 0.77, 2], [10.0, 0.15, 0.35, 0.25, 0.77, 2]])
+        infer_occluded_exits([first_occ, edge_reentry], scan_end=12.0)
+        self.assertEqual(first_occ['edge'], 4.75)
+        self.assertEqual(first_occ.get('edge_kind'), 'occluded')
+
+        # Center reentry within LOOP_REENTRY_GAP suppresses the occluded exit.
+        first_mid = dict(start=1.5, end=4.75, edge=None, person_slot=0, boxes=exit_boxes)
+        center_reentry = dict(start=8.0, end=10.0, edge=None, person_slot=0,
+                              boxes=[[8.0, 0.45, 0.35, 0.55, 0.77, 2], [10.0, 0.48, 0.35, 0.58, 0.77, 2]])
+        infer_occluded_exits([first_mid, center_reentry], scan_end=12.0)
+        self.assertIsNone(first_mid['edge'])
+
+        # Loop topology A -> B -> A inside follow() preserves A's first occluded exit without rescanning A.
+        cameras = {'A': dict(name='A', neighbors=['B']), 'B': dict(name='B', neighbors=['A'])}
+        calls = []
+
+        def scan(camera, start, end, reference):
+            calls.append((camera, start))
+            if camera == 'A':
+                return iter(infer_occluded_exits(
+                    [dict(start=1.5, end=4.75, edge=None, person_slot=0, boxes=exit_boxes),
+                     dict(start=8.0, end=10.0, edge=None, person_slot=0,
+                          boxes=[[8.0, 0.01, 0.35, 0.11, 0.77, 2], [10.0, 0.15, 0.35, 0.25, 0.77, 2]])],
+                    scan_end=12.0,
+                ))
+            return iter([dict(start=5.5, end=7.5, edge=7.5, person_slot=0, boxes=[])])
+
+        clips = follow(cameras, 'A', 0.0, 12.0, None, scan, lambda *_: None)
+        self.assertEqual(calls, [('A', 0.0), ('B', 4.75)])
+        a_first = next(c for c in clips if c['camera'] == 'A' and c['start'] == 1.5)
+        self.assertEqual(a_first['edge'], 4.75)
+        self.assertEqual(a_first.get('edge_kind'), 'occluded')
+
+    def test_soft_trigger_margin_003_propagates_without_entering_clips(self):
+        import numpy as np
+        import vision as vision_mod
+
+        # Track 1 has cosine 0.63 with query (1,0,0,0): below threshold 0.65 but within soft_margin 0.03.
+        soft_score_vec = (0.63, float(np.sqrt(1.0 - 0.63 ** 2)), 0.0, 0.0)
+        run = self._make_run(0.0, 10.0, eof=True, total_grabbed=40, score_vec=soft_score_vec)
+        fv = object.__new__(vision_mod.Vision)
+        q_vec = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+
+        clips_soft, _ = fv.query(run, 0.0, 10.0, q_vec, 'mA', 0.65, soft_margin=0.03)
+        self.assertEqual(len(clips_soft), 1)
+        self.assertTrue(clips_soft[0].get('_soft_trigger'))
+        self.assertEqual(clips_soft[0]['edge'], 0.25)
+
+        # Feeding soft trigger through follow() triggers neighbor B, while excluding soft clip from results.
+        cameras = {'A': dict(name='A', neighbors=['B']), 'B': dict(name='B', neighbors=[])}
+        calls, logs = [], []
+
+        def scan(camera, start, end, reference):
+            calls.append((camera, start))
+            if camera == 'A':
+                return iter(clips_soft)
+            return iter([dict(start=1.0, end=2.0, media='mB', edge=None, samples=[], boxes=[], score=0.8)])
+
+        result_clips = follow(cameras, 'A', 0.0, 10.0, q_vec, scan, lambda msg, at: logs.append((msg, at)))
+        self.assertEqual(calls, [('A', 0.0), ('B', 0.25)])
+        self.assertEqual([c['camera'] for c in result_clips], ['B'])
+        self.assertTrue(any('边缘软触发' in msg for msg, _ in logs))
+        self.assertEqual([c['camera'] for c in merge_clips(clips_soft + result_clips)], ['B'])
+        self.assertEqual(len(timeline(clips_soft, {})['nodes']), 0)
+
+
+class Wave3ServerSecurityAndConcurrencyTests(unittest.TestCase):
+    def setUp(self):
+        import base64
+        import tempfile
+        import cv2
+        import numpy as np
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data_dir = self.tmp.name
+        img = np.full((32, 32, 3), 180, dtype=np.uint8)
+        ok, buf = cv2.imencode('.jpg', img)
+        assert ok
+        self.sample_image = 'data:image/jpeg;base64,' + base64.b64encode(buf.tobytes()).decode()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _start_server(self, data_dir=None, vision_factory=None, record_fn=None, probe_fn=None, time_fn=None):
+        import threading
+        from http.server import ThreadingHTTPServer
+        from server import create_handler
+
+        handler = create_handler(
+            data_dir or self.data_dir,
+            vision_factory=vision_factory,
+            record_fn=record_fn,
+            probe_fn=probe_fn or (lambda p: (True, 10.0)),
+            time_fn=time_fn,
+        )
+        httpd = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return port
+
+    def _req(self, port, method, path, body=None, content_type='application/json', headers=None):
+        import http.client
+        import json
+
+        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+        hdrs = {'Host': f'127.0.0.1:{port}'}
+        if headers:
+            hdrs.update(headers)
+        payload = None
+        if body is not None:
+            if isinstance(body, (bytes, bytearray)):
+                payload = bytes(body)
+                hdrs.setdefault('Content-Type', content_type)
+            else:
+                payload = json.dumps(body).encode()
+                hdrs.setdefault('Content-Type', content_type)
+            hdrs['Content-Length'] = str(len(payload))
+        conn.request(method, path, body=payload, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        conn.close()
+        return resp.status, json.loads(raw.decode())
+
+    def _wait_job(self, port, job_id):
+        import time
+
+        for _ in range(100):
+            st, snap = self._req(port, 'GET', f'/api/job/{job_id}')
+            self.assertEqual(st, 200)
+            if snap['status'] in ('done', 'error'):
+                return snap
+            time.sleep(0.02)
+        self.fail(f'job {job_id} did not finish')
+
+    def test_a04_replace_active_cancels_old_and_starts_new(self):
+        import threading
+        import uuid
+        from pathlib import Path
+
+        c1 = uuid.uuid4().hex
+        m1 = uuid.uuid4().hex
+        (Path(self.data_dir) / f'{m1}.mp4').write_bytes(b'0123456789')
+        first_started = threading.Event()
+        first_cancelled = threading.Event()
+        call_idx = 0
+        call_lock = threading.Lock()
+
+        class BlockingVision:
+            def feature(self, frame):
+                return [1.0]
+
+            def scan(self, source, start, end, reference, media, threshold, cancel_event=None):
+                nonlocal call_idx
+                with call_lock:
+                    call_idx += 1
+                    my_idx = call_idx
+                if my_idx == 1:
+                    first_started.set()
+                    if cancel_event is not None and cancel_event.wait(timeout=3.0):
+                        first_cancelled.set()
+                    return
+                yield dict(start=1.0, end=2.0, media=media, edge=None, samples=[], boxes=[], score=0.9)
+
+        port = self._start_server(vision_factory=BlockingVision)
+        base = 1767232800.0
+        self.assertEqual(self._req(port, 'POST', '/api/cameras', {
+            c1: {'name': 'M01', 'recorded_at': base, 'duration': 10, 'media': m1, 'neighbors': []}
+        })[0], 200)
+
+        st1, res1 = self._req(port, 'POST', '/api/search', {
+            'camera': c1, 'start': base, 'end': base + 10, 'threshold': 0.65, 'image': self.sample_image,
+        })
+        self.assertEqual(st1, 200)
+        job1 = res1['id']
+        self.assertTrue(first_started.wait(timeout=2.0))
+
+        # Default replace_active=False rejects with 409 JOB_BUSY.
+        st_busy, err_busy = self._req(port, 'POST', '/api/search', {
+            'camera': c1, 'start': base, 'end': base + 10, 'threshold': 0.65, 'image': self.sample_image,
+        })
+        self.assertEqual(st_busy, 409)
+        self.assertEqual(err_busy['code'], 'JOB_BUSY')
+        self.assertEqual(err_busy['active_job_id'], job1)
+
+        # replace_active non-bool rejected with 400.
+        st_bad, err_bad = self._req(port, 'POST', '/api/search', {
+            'camera': c1, 'start': base, 'end': base + 10, 'threshold': 0.65,
+            'image': self.sample_image, 'replace_active': 'yes',
+        })
+        self.assertEqual(st_bad, 400)
+        self.assertEqual(err_bad['code'], 'INVALID_INPUT')
+
+        # replace_active=True cancels job1 and launches job2.
+        st2, res2 = self._req(port, 'POST', '/api/search', {
+            'camera': c1, 'start': base, 'end': base + 10, 'threshold': 0.65,
+            'image': self.sample_image, 'replace_active': True,
+        })
+        self.assertEqual(st2, 200)
+        job2 = res2['id']
+        self.assertNotEqual(job1, job2)
+
+        snap2 = self._wait_job(port, job2)
+        snap1 = self._wait_job(port, job1)
+        self.assertEqual(snap2['status'], 'done')
+        self.assertEqual(len(snap2['clips']), 1)
+        self.assertEqual(snap1['status'], 'error')
+        self.assertEqual(snap1['code'], 'JOB_CANCELLED')
+        self.assertTrue(first_cancelled.is_set())
+
+    def test_a05_corrupt_cameras_json_backs_up_and_falls_back(self):
+        import tempfile
+        from pathlib import Path
+
+        for bad_bytes in (b'{corrupt json', b'[1, 2, 3]'):
+            with tempfile.TemporaryDirectory() as sub:
+                cfg_path = Path(sub) / 'cameras.json'
+                cfg_path.write_bytes(bad_bytes)
+                port = self._start_server(data_dir=sub)
+                baks = list(Path(sub).glob('cameras.json.corrupt-*.bak'))
+                self.assertEqual(len(baks), 1)
+                self.assertEqual(baks[0].read_bytes(), bad_bytes)
+                st, body = self._req(port, 'GET', '/api/cameras')
+                self.assertEqual(st, 200)
+                self.assertEqual(body, {})
+
+    def test_a07_rtsp_validation_blocks_unsafe_and_allows_local_lan(self):
+        import uuid
+
+        c1 = uuid.uuid4().hex
+        port = self._start_server()
+        blocked = [
+            'rtsp://8.8.8.8:554/live',
+            'rtsp://169.254.169.254/latest/meta-data',
+            'rtsp://user:pass@192.168.1.101:554/live',
+            'rtsp://192.168.1.101:554/live\r\nX',
+            'rtsp://192.168.1.101:554/live\x00',
+            '-rtsp://127.0.0.1/live',
+        ]
+        for url in blocked:
+            with self.subTest(url=url):
+                st, err = self._req(port, 'POST', '/api/cameras', {
+                    c1: {'name': 'bad', 'duration': 10, 'stream': url, 'neighbors': []}
+                })
+                self.assertEqual(st, 422)
+                self.assertEqual(err['code'], 'INVALID_INPUT')
+                self.assertEqual(err['field'], 'stream')
+
+        for url in ('rtsp://127.0.0.1:8554/live', 'rtsp://192.168.1.101:554/stream1'):
+            with self.subTest(allowed=url):
+                st, body = self._req(port, 'POST', '/api/cameras', {
+                    c1: {'name': 'ok', 'duration': 10, 'stream': url, 'neighbors': []}
+                })
+                self.assertEqual(st, 200)
+                self.assertEqual(body[c1]['stream'], url)
+
+    def test_a08_image_decompression_bomb_rejected_before_imdecode(self):
+        import base64
+        import struct
+        import uuid
+        import zlib
+        from unittest.mock import patch
+        import server as server_mod
+
+        def forged_png(w, h):
+            def chunk(tag, data):
+                crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+                return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', crc)
+            return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IEND', b'')
+
+        c1 = uuid.uuid4().hex
+        port = self._start_server()
+        base = 1767232800.0
+        self.assertEqual(self._req(port, 'POST', '/api/cameras', {
+            c1: {'name': 'M01', 'recorded_at': base, 'duration': 10, 'neighbors': []}
+        })[0], 200)
+
+        # Ultralytics monkeypatches PIL.Image.open to run pip install pi-heif on any exception
+        # (including DecompressionBombWarning/Error); suppress that network/pip side effect in unit tests.
+        with patch.object(server_mod.cv2, 'imdecode', side_effect=AssertionError('imdecode must not run')) as mocked, \
+                patch('ultralytics.utils.checks.check_requirements', return_value=False):
+            for dims in ((6000, 5000), (10000, 10000), (20000, 20000)):
+                data_url = 'data:image/png;base64,' + base64.b64encode(forged_png(*dims)).decode()
+                st, err = self._req(port, 'POST', '/api/search', {
+                    'camera': c1, 'start': base, 'end': base + 10, 'threshold': 0.65, 'image': data_url,
+                })
+                self.assertEqual(st, 422)
+                self.assertEqual(err['code'], 'INVALID_IMAGE')
+            self.assertEqual(mocked.call_count, 0)
+
+    def test_a09_a10_host_ipv6_cross_site_and_content_type(self):
+        port = self._start_server()
+        # IPv6 loopback Host forms are allowed.
+        for host in (f'[::1]:{port}', '::1'):
+            st, _ = self._req(port, 'GET', '/api/cameras', headers={'Host': host})
+            self.assertEqual(st, 200, host)
+
+        # Non-local Host rejected with 403 FORBIDDEN.
+        st_host, err_host = self._req(port, 'GET', '/api/cameras', headers={'Host': 'evil.example.com'})
+        self.assertEqual(st_host, 403)
+        self.assertEqual(err_host['code'], 'FORBIDDEN')
+
+        # Sec-Fetch-Site: cross-site rejected with 403 FORBIDDEN.
+        st_cs, err_cs = self._req(port, 'GET', '/api/cameras', headers={'Sec-Fetch-Site': 'cross-site'})
+        self.assertEqual(st_cs, 403)
+        self.assertEqual(err_cs['code'], 'FORBIDDEN')
+        st_csp, err_csp = self._req(port, 'POST', '/api/search', {}, headers={'Sec-Fetch-Site': 'cross-site'})
+        self.assertEqual(st_csp, 403)
+        self.assertEqual(err_csp['code'], 'FORBIDDEN')
+
+        # Invalid Content-Type rejected with 415 UNSUPPORTED_MEDIA_TYPE.
+        st_ct1, err_ct1 = self._req(port, 'POST', '/api/search', b'{}', content_type='text/plain')
+        self.assertEqual(st_ct1, 415)
+        self.assertEqual(err_ct1['code'], 'UNSUPPORTED_MEDIA_TYPE')
+        st_ct2, err_ct2 = self._req(port, 'POST', '/api/upload', b'data', content_type='text/plain')
+        self.assertEqual(st_ct2, 415)
+        self.assertEqual(err_ct2['code'], 'UNSUPPORTED_MEDIA_TYPE')
+
+    def test_a11_singleflight_concurrent_cameras_probe(self):
+        import concurrent.futures
+        import json
+        import threading
+        import time
+        import uuid
+        from pathlib import Path
+
+        c1 = uuid.uuid4().hex
+        m1 = uuid.uuid4().hex
+        (Path(self.data_dir) / f'{m1}.mp4').write_bytes(b'0123456789')
+        (Path(self.data_dir) / 'cameras.json').write_text(json.dumps({
+            c1: {'name': 'M01', 'recorded_at': 1000.0, 'duration': 10, 'media': m1, 'neighbors': []}
+        }))
+        probe_count = 0
+        count_lock = threading.Lock()
+
+        def slow_probe(path):
+            nonlocal probe_count
+            with count_lock:
+                probe_count += 1
+            time.sleep(0.08)
+            return True, 12.3
+
+        port = self._start_server(probe_fn=slow_probe)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: self._req(port, 'GET', '/api/cameras'), range(8)))
+        self.assertTrue(all(st == 200 and body[c1]['media_duration_s'] == 12.3 for st, body in results))
+        self.assertEqual(probe_count, 1)
+
+    def test_a14_window_end_1ms_trigger_leaves_zero_queued(self):
+        import uuid
+        from pathlib import Path
+
+        c_a, c_b = uuid.uuid4().hex, uuid.uuid4().hex
+        m_a, m_b = uuid.uuid4().hex, uuid.uuid4().hex
+        for mid in (m_a, m_b):
+            (Path(self.data_dir) / f'{mid}.mp4').write_bytes(b'0123456789')
+
+        class EndEdgeVision:
+            def feature(self, frame):
+                return [1.0]
+
+            def scan(self, source, start, end, reference, media, threshold):
+                if media == m_a:
+                    yield dict(start=1.0, end=end - 0.0005, media=media, edge=end - 0.0005,
+                               samples=[], boxes=[], score=0.9)
+
+        port = self._start_server(vision_factory=EndEdgeVision, probe_fn=lambda p: (True, 10.0))
+        base = 1767232800.0
+        self.assertEqual(self._req(port, 'POST', '/api/cameras', {
+            c_a: {'name': 'A', 'recorded_at': base, 'duration': 10, 'media': m_a, 'neighbors': [c_b]},
+            c_b: {'name': 'B', 'recorded_at': base, 'duration': 10, 'media': m_b, 'neighbors': []},
+        })[0], 200)
+
+        st, res = self._req(port, 'POST', '/api/search', {
+            'camera': c_a, 'start': base, 'end': base + 10.0, 'threshold': 0.65, 'image': self.sample_image,
+        })
+        self.assertEqual(st, 200)
+        snap = self._wait_job(port, res['id'])
+        self.assertEqual(snap['status'], 'done')
+        self.assertEqual(snap['progress']['queued_count'], 0)
+        for cov in snap['coverage']:
+            self.assertNotIn(cov['state'], ('queued', 'scanning'))
+
+    def test_a15_photo_entry_mode_allows_seed_confirmation_feedback(self):
+        import uuid
+        from pathlib import Path
+        import numpy as np
+
+        c_seed, c_decoy, c_target = (uuid.uuid4().hex for _ in range(3))
+        m_seed, m_decoy, m_target = (uuid.uuid4().hex for _ in range(3))
+        for mid in (m_seed, m_decoy, m_target):
+            (Path(self.data_dir) / f'{mid}.mp4').write_bytes(b'0123456789')
+
+        def unit(vals):
+            arr = np.asarray(vals, dtype=np.float64)
+            return (arr / np.linalg.norm(arr)).tolist()
+
+        q_vec = unit([1.0, 0.0, 0.0, 0.0])
+        v_seed = unit([0.75, 0.66, 0.0, 0.0])
+        v_target = unit([0.72, 0.69, 0.0, 0.0])
+        v_decoy = unit([0.76, 0.0, 0.65, 0.0])
+
+        class PhotoFeedbackVision:
+            def feature(self, frame):
+                return np.asarray(q_vec, dtype=np.float64)
+
+            def scan(self, source, start, end, reference, media, threshold):
+                if media == m_seed:
+                    yield dict(start=1.0, end=3.0, media=media, edge=3.0, samples=[], boxes=[],
+                               score=float(np.dot(q_vec, v_seed)), _prototypes=[v_seed], _feature=v_seed)
+                elif media == m_decoy:
+                    yield dict(start=1.0, end=3.0, media=media, edge=None, samples=[], boxes=[],
+                               score=float(np.dot(q_vec, v_decoy)), _prototypes=[v_decoy], _feature=v_decoy)
+                elif media == m_target:
+                    yield dict(start=1.0, end=3.0, media=media, edge=None, samples=[], boxes=[],
+                               score=float(np.dot(q_vec, v_target)), _prototypes=[v_target], _feature=v_target)
+
+        port = self._start_server(vision_factory=PhotoFeedbackVision, probe_fn=lambda p: (True, 10.0))
+        base = 1767232800.0
+        self.assertEqual(self._req(port, 'POST', '/api/cameras', {
+            c_seed: {'name': 'M01', 'recorded_at': base, 'duration': 10, 'media': m_seed, 'neighbors': [c_decoy, c_target]},
+            c_decoy: {'name': 'M02', 'recorded_at': base + 10, 'duration': 10, 'media': m_decoy, 'neighbors': []},
+            c_target: {'name': 'M03', 'recorded_at': base + 20, 'duration': 10, 'media': m_target, 'neighbors': []},
+        })[0], 200)
+
+        st_bad, err_bad = self._req(port, 'POST', '/api/search', {
+            'camera': c_seed, 'start': base, 'end': base + 40, 'threshold': 0.5,
+            'image': self.sample_image, 'entry_mode': 'invalid',
+        })
+        self.assertEqual(st_bad, 400)
+        self.assertEqual(err_bad['code'], 'INVALID_INPUT')
+
+        st, res = self._req(port, 'POST', '/api/search', {
+            'camera': c_seed, 'start': base, 'end': base + 40, 'threshold': 0.5,
+            'image': self.sample_image, 'entry_mode': 'photo',
+        })
+        self.assertEqual(st, 200)
+        jid = res['id']
+        snap = self._wait_job(port, jid)
+        id_by_cam = {c['camera']: c['id'] for c in snap['clips']}
+
+        st_r, _ = self._req(port, 'POST', '/api/review', {
+            'job': jid, 'clip': id_by_cam[c_seed], 'decision': 'confirmed', 'expected_revision': snap['revision'],
+        })
+        self.assertEqual(st_r, 200)
+        st_fb, fb = self._req(port, 'GET', f'/api/job/{jid}?rerank=feedback')
+        self.assertEqual(st_fb, 200)
+        self.assertTrue(fb['feedback_active'])
+        self.assertEqual(fb['pending_order'], [id_by_cam[c_target], id_by_cam[c_decoy]])
+
+    def test_a18_threshold_out_of_range_returns_400(self):
+        import uuid
+
+        c1 = uuid.uuid4().hex
+        port = self._start_server()
+        base = 1767232800.0
+        self.assertEqual(self._req(port, 'POST', '/api/cameras', {
+            c1: {'name': 'M01', 'recorded_at': base, 'duration': 10, 'neighbors': []}
+        })[0], 200)
+        for bad_th in (0.01, 0.049, 0.991, 1.0):
+            with self.subTest(threshold=bad_th):
+                st, err = self._req(port, 'POST', '/api/search', {
+                    'camera': c1, 'start': base, 'end': base + 10, 'threshold': bad_th, 'image': self.sample_image,
+                })
+                self.assertEqual(st, 400)
+                self.assertEqual(err['code'], 'INVALID_INPUT')
+                self.assertEqual(err['field'], 'threshold')
+
+
 if __name__ == '__main__':
     unittest.main()

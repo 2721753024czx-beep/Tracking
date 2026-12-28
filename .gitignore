@@ -63,6 +63,11 @@
 **/*.npz
 **/*.npy
 **/.DS_Store
+**/.index_cache/
+**/.index_cache/**
+**/ephemeral_rtsp/
+**/ephemeral_rtsp/**
+**/*.corrupt-*.bak
 
 # Tracking 3.1 public application files (runtime data and evidence stay local).
 !/3.1/
@@ -71,6 +76,7 @@
 !/3.1/server.py
 !/3.1/search.py
 !/3.1/vision.py
+!/3.1/index_store.py
 !/3.1/static/
 !/3.1/static/index.html
 !/3.1/static/style.css

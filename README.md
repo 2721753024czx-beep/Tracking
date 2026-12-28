@@ -119,7 +119,7 @@ GitHub Actions 运行公开文件审计、Python 语法与编译检查（涵盖 
 | [static](3.0/app/static/) | 3.0 浏览器工作台、双路预览及目标回放界面 |
 | [tools](3.0/app/tools/) | 素材处理、合成示例、校时、评估与导出 CLI |
 | [tests](3.0/app/tests/) | 3.0 Python 与浏览器逻辑测试 |
-| [3.1](3.1/) | Stitch V3 四屏六路由查找工作台、OSNet CPU ORT 适配器与反馈重排接入 |
+| [3.1](3.1/) | Stitch V3 四屏六路由查找工作台、纯算法索引-查询解耦（`index_store.py`）、OSNet CPU ORT 适配器、安全并发加固与反馈重排 |
 | [tracking_core](4.0/app/tracking_core/) | 零重依赖纯 NumPy 共享算法核（几何、外观门控跟踪、`k3-max` 表征、C1 低分补回、P3.3 无状态反馈重排、软时空模块） |
 | [更新记录](CHANGELOG.md) | 公开版本的功能与边界变化 |
 | [GitHub 同步约定](3.0/文档/开源/GITHUB_SYNC.md) | 公开范围和每次更新后的同步流程 |
@@ -137,19 +137,24 @@ GitHub Actions 运行公开文件审计、Python 语法与编译检查（涵盖 
 
 3.1 提供独立的深色指挥台风格录像查找工作台、双层摄像头拓扑管理、边缘/遮挡触发邻路检索与人工分支审核。安装 3.0 的 Python 环境与权重后，从仓库根目录运行 `sh 3.1/run.sh --detector /path/to/yolov8n.pt`，打开 http://127.0.0.1:8731。[使用方法、API 契约与能力边界](3.1/README.md)
 
-- **前端 V3 重构与 Stitch V3 四屏原型**：
+- **前端 V3 重构、减半瘦身与 Stitch V3 四屏验收**：
   - 保持「查找工作台」「摄像头管理」双入口，提供整段并集时长默认查询窗（基于录像实测时长 `media_duration_s`，支持整段/自定义切换）、单人参考图裁图弹层（上传照片或录像抽帧框选，横宽比 `>= 1.25` 的 4:3/宽图双视图默认框选左半区并提示）、两级时间轴（总览进度带 + 服务端 `nodes` 分组，区分触边、遮挡推断菱形与无候选断轴区间）、分段核对抽屉与 12 路双层有向拓扑编辑器。
+  - 前端三件套（`3.1/static/{index.html,style.css,app.js}`）由 **7,712 行**瘦身至 **3,534 行（-54.18%）**，`app.js` 实现 **0 `innerHTML`** 安全 DOM 渲染；通过 `1440×960` 真实浏览器四屏验收，0 P0 / 0 P1、0 控制台/页面错误。
   - Stitch V3 四屏审阅稿（`v31-01-search-workbench-v3`、`v31-02-ref-crop-modal-v3`、`v31-03-clip-inspect-v3`、`v31-04-mall-topology-v3`）导出 HTML/PNG 保留于本地 `3.1/prototype/`，不随公开仓库提交。
-- **融合一期与核心算法升级（`tracking_core` + OSNet CPU ORT）**：
+- **纯算法索引-查询解耦、流式防 OOM 与核心算法升级（`index_store.py` + `tracking_core` + OSNet CPU ORT）**：
   - 共享算法核 [4.0/app/tracking_core/](4.0/app/tracking_core/) 仅依赖 Python 标准库与 NumPy，作为 `3.1` 与本地 `4.0` 的单一算法真源；配套单测 [4.0/app/tests/test_tracking_core.py](4.0/app/tests/test_tracking_core.py) 本地全量 17/17 通过，公开克隆下自动运行 10 项纯核测试（7 项私有对照用例自动跳过）。
-  - `3.1` 保持原有 6 个 HTTP API 路由与 Stitch V3 四屏交互不变，接入 `OSNetORTAdapter`（复用 `3.0/app/tracking3/vendor/osnet.py`，`batch=32`，stretch 双线性 RGB；CPU ONNX Runtime 优先，按架构与权重 SHA 原子缓存 `.onnx` 且不修改原 `.pth`，缺 `onnxruntime` 或导出失败自动回退 PyTorch CPU，绝不静默降级 HSV）。
+  - 新增 [3.1/index_store.py](3.1/index_store.py)，实现硬件无关的 Pass 1–5 建库与 Pass 6 查询解耦：逐帧解码、YOLOv8n 检测、ByteTrack 跟踪、OSNet ORT 特征提取与 `k3-max` 原型构建一次固化为查询无关的 `IndexRun`，按真实文件指纹与管线版本缓存至内存 LRU 及工作区 `.index_cache/`（原子落盘、manifest 校验与 singleflight 防并发重算，自动跳过 `ephemeral_rtsp` 临时流）；热查询阶段仅执行内存矩阵匹配、低分补回与片段聚合。实测商场 12 路算法层热查降至 **8.1–8.3 ms（>1,050x 提速）**，浏览器端到端查询由冷扫 **10.32 s** 降至热查 **102.8 ms（100.43x 提速）**；纯 CPU 首次冷扫仍受限于全片解码与模型推理耗时，完整百倍提速需录像入库后预建索引或命中既有缓存。
+  - 特征提取与采样池全面改为流式批处理与有界样本池（防 OOM），9,600 框压测 `tracemalloc` 峰值内存 **29.35 MB**。
+  - `3.1` 保持原有 6 个 HTTP API 路由与 Stitch V3 四屏交互不变，接入 `OSNetORTAdapter`（复用 `3.0/app/tracking3/vendor/osnet.py`，`batch=32`，stretch 双线性 RGB；CPU ONNX Runtime 优先，按架构与权重 SHA 原子缓存 `.onnx` 且不修改原 `.pth`，缺 `onnxruntime` 或导出失败自动回退 PyTorch CPU，绝不静默降级 HSV）；`Vision` 提供可选 `motion_gating` 开关（默认关闭）。
   - 真实扫描以约 4 fps 抽帧执行 `YOLOv8n` 检测与 `tracking_core` 管线：`AppearanceTracker`（高/低置信门限 `0.25/0.15`，二阶段 `IoU >= 0.25`、`cos >= 0.58`）→ `k3-max` 质量加权原型 → `C1` 低分补回 → 补回后统一按时间升序计算起止区间、离散框、触边状态机与最多 4 张高分 BGR 采样图；同机位同帧并存的多人分配独立 `person_slot` 并入 `merge_clips` 与 `infer_occluded_exits`，既隔离相似衣着并行候选、防止并存路人吞掉边缘遮挡触发，又保留单人断段重现的自动合并与伪遮挡撤销。
-  - `GET /api/job/<id>` 完整视图新增可选 `?rerank=feedback`（非法值返回 `400 INVALID_INPUT`），按请求浅拷贝片段防并发污染，保持 `clips`/`nodes`/`last` 时间序不变，附加 `rerank_mode`、`feedback_active`、`pending_order`、`appearance_score`、`feedback_delta`，构建正反馈时自动剔除起点 `seed`，无状态可 100% 撤销回退；前端仅在右栏 `queuePanel` 状态筛选下方增加 1 行默认关闭的「反馈重排」开关（切任务复位、联动 `expected_revision`/409 刷新，关闭或撤回后精确还原默认序）。
-- **后端安全与契约加固**：
+  - `GET /api/job/<id>` 完整视图新增可选 `?rerank=feedback`（非法值返回 `400 INVALID_INPUT`），按请求浅拷贝片段防并发污染，保持 `clips`/`nodes`/`last` 时间序不变，附加 `rerank_mode`、`feedback_active`、`pending_order`、`appearance_score`、`feedback_delta`，构建正反馈时自动剔除起点 `seed`（`entry_mode="photo"` 除外），无状态可 100% 撤销回退；前端仅在右栏 `queuePanel` 状态筛选下方增加 1 行默认关闭的「反馈重排」开关（切任务复位、联动 `expected_revision`/409 刷新，关闭或撤回后精确还原默认序）。
+- **后端解耦 `3.0` 与全量安全/并发加固（`3.1/server.py`）**：
+  - `server.py` 彻底解耦 `3.0` 运行时模块依赖，内建静态资源与 HTTP Range 分段视频播放响应，并对损坏配置执行隔离备份（`*.corrupt-*.bak`）。
+  - 落地全量安全与并发防护（A-02..A-18）：本地 Host 与跨站请求拦截、图片解压炸弹防护（0.019 ms 快速拒绝超大像素图）、RTSP 地址白名单（仅放行本机回环与 RFC1918 私网无凭据地址、拦截公网与带凭据地址）、后台任务超时/取消与孤儿临时文件清理。
   - `GET/POST /api/cameras` 引入 `ETag` 与 `If-Match` 并发冲突保护（失配返回 `409 CAMERAS_CONFLICT`），按需返回派生字段 `media_duration_s` 与 `source_kind`，并拒绝单机位同时配置本地 MP4 与 RTSP 流；`POST /api/upload` 校验真实可解码 MP4 并返回实测时长。
-  - `GET /api/job/<id>` 支持 `?view=summary` 轻量轮询，提供精确 `coverage`（`queued`/`scanning`/`scanned`/`outside_window`/`missing`/`failed`）与 `progress`（`active_camera_id`/`scanned_count`/`queued_count`）及 `last_ids` / `last_confirmed_ids` / `last_pending_ids`；`POST /api/review` 强制校验整数 `expected_revision`（缺失返回 `428 REVISION_REQUIRED`，陈旧返回 `409 REVISION_CONFLICT`）。
-  - 3.1 单元测试覆盖算法回归、服务契约、并发一致性、OSNet ORT 精度/回退、`person_slot` 隔离与 P3.3 反馈重排，共 29 项（`PYTHONPATH=3.1:3.0/app 3.0/app/.venv/bin/python -m unittest discover -s 3.1/tests -v`）。
-  - **边界**：复杂贴身遮挡或相似衣着并行候选仍需人工核对与排除；3.1 任务状态、搜索结果与审核当前保留在服务内存中，服务重启后不持久化。
+  - `POST /api/search` 支持可选 `entry_mode`（`photo`/`camera`/`video_crop`）与 `replace_active`（取消并替换活跃任务）；`GET /api/job/<id>` 支持 `?view=summary` 轻量轮询，提供精确 `coverage`（`queued`/`scanning`/`scanned`/`outside_window`/`missing`/`failed`）与 `progress`（`active_camera_id`/`scanned_count`/`queued_count`）及 `last_ids` / `last_confirmed_ids` / `last_pending_ids`；`POST /api/review` 强制校验整数 `expected_revision`（缺失返回 `428 REVISION_REQUIRED`，陈旧返回 `409 REVISION_CONFLICT`）。
+  - 3.1 单元测试覆盖纯算法索引缓存/失效/并发、流式防 OOM、核心算法与 `person_slot` 隔离、P3.3 反馈重排、服务安全与契约回归，共 **45 项（45/45 全部通过）**（`PYTHONPATH=3.1:3.0/app 3.0/app/.venv/bin/python -m unittest discover -s 3.1/tests -v`）。
+  - **边界**：复杂贴身遮挡或相似衣着并行候选仍需人工核对与排除；纯 CPU 冷扫耗时仍受首次解码与推理限制，热查提速依赖入库预建索引或命中缓存；3.1 任务状态、搜索结果与审核当前保留在服务内存中，服务重启后不持久化。
 
 [3.1 生成式监控场景](数据集生成研究/README.md)提供五套 3 路基础验收场景（已完成端到端生成与 3.1 对照），以及一套[两层商场 12 路儿童走失场景](数据集生成研究/商场走失/审阅总览.md)（36 m × 28 m 两层建筑与 12 路侧拍规划、Blender 建模与 3D→2D 射线投影/全高零碰撞核验脚本、精确小数 GT、提示词及独立工作区打包工具 [`pack_mall.py`](数据集生成研究/商场走失/pack_mall.py)）：
 
@@ -160,7 +165,7 @@ python3 数据集生成研究/商场走失/pack_mall.py --cameras M02/03/04/05/0
 - **当前验证边界**：商场场景 12 路离线 Blender 本地验证、5 场生成式监控对照与融合后 V3 真机 Chromium 端到端验收已完成（全部 `.blend` 工程、俯视总图、渲染图、写实首帧、参考图与录像均**保留于本地 `local/`，未上传视频与图片**）：
   - **商场 12 路监控裁图跨镜（`M01`/`M02` 起点 × `M02`/`M03` 裁图 × `0.55`/`0.65` 双阈值，8 组）**：12 路无桥接拓扑 **100% 贯通**（含跨楼层、`M08` 石柱遮挡接力、76.5s 盲区接力、空场 `M06`/`M11` 零误报、`M05` 干扰路始终居末位，排除干扰后收敛至 `M12` 终点）；接入 OSNet CPU ORT 与 `tracking_core` 后较融合前检索耗时降低 **12.6%–15.5%**（`M01 0.65`：`10.386s → 8.779s`；`M02 0.55`：`9.153s → 7.855s`；`M02 0.65`：`9.024s → 7.885s`），OSNet ORT 与 PyTorch 余弦 `>= 0.9999`。
   - **5 场生成式监控对照**：监控裁图口径 `0.65` 阈值下 `chain`/`fork`/`terminal`/`lookalike`/`gap` 五场 5/5 贯通且空场与干扰零误报。
-  - **真机 Chromium 浏览器验收**：在隔离端口验证双入口切换、单人裁图弹层、整段查询窗、两级时间轴与遮挡推断、同页精查、带 `expected_revision` / 409 的人工审核、反馈重排开关（默认关闭、起点 seed 剔除、跨镜确认重排、关闭/撤回精确还原与重载复位）及 `ETag`/`If-Match` 拓扑保存，0 控制台/页面错误。
+  - **真机 Chromium 浏览器验收（`1440×960`）**：在隔离端口验证双入口切换、单人裁图弹层、整段查询窗、两级时间轴与遮挡推断、同页精查、带 `expected_revision` / 409 的人工审核、反馈重排开关（默认关闭、起点 seed 剔除、跨镜确认重排、关闭/撤回精确还原与重载复位）、`ETag`/`If-Match` 拓扑保存以及冷扫 `10.32 s →` 热查 `102.8 ms`（100.43x）实测，0 P0 / 0 P1、0 控制台/页面错误。
   - **独立 2D 写实参考图跨域边界**：独立 2D 写实参考图对 3D Blender 角色存在约 `0.18–0.28` 跨域分差（`0.55` 单人裁图贯通至 `M09` / 原图至 `M10`，`0.65` 从 `M02` 贯通至 `M04`）。
   - **未覆盖边界**：当前尚未完成原生 Windows / Linux 物理机实测、真实双摄 150 秒校时实拍、真实复杂商场实景泛化与 32 路规模性能验证；3.1 搜索任务与审核状态暂存内存、未做重启持久化。
 - **分阶段导入约束**：`pack_mall.py` 读取规划并经 `ffmpeg` 全片解码与 `ffprobe` 实测时长校验后，向独立 3.1 `--data` 目录写出扁平 UUID 邻接 `cameras.json`（北京时间 `UTC+08:00`）与 `<media.hex>.mp4`，支持 12 路全量及 `--cameras`、`--merge` 分阶段导入并拒绝覆盖旧数据。子集默认仅保留已导入机位间的直接规划邻接：五路验证（`M02/03/04/05/08`）默认不能从 `M04` 跨过缺失的 `M07` 触发 `M08`，`M08` 需独立起查验证遮挡，禁止用跳点桥接代替跨层或全链路实测。

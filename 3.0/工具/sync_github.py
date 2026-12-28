@@ -105,6 +105,7 @@ def allowed(path):
         return True
     if path in {
         '3.1/README.md', '3.1/run.sh', '3.1/server.py', '3.1/search.py', '3.1/vision.py',
+        '3.1/index_store.py',
         '3.1/static/index.html', '3.1/static/style.css', '3.1/static/app.js',
         '3.1/tests/test_search.py',
         '3.1/prototype/能力清单.md',

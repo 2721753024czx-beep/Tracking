@@ -1,5 +1,19 @@
 # 更新记录
 
+## 2026-12-28 · Tracking 3.1 纯算法索引百倍提速、前端减半瘦身与全量安全加固
+
+- **纯算法索引-查询解耦与流式防 OOM（`3.1/index_store.py`、`3.1/vision.py`、`3.1/search.py`）**：
+  - 新增 `3.1/index_store.py`（`MediaFingerprint`、`IndexRun`、`IndexStore`、`KeyedLocks`），将 Pass 1–5 建库（解码、检测、跟踪、OSNet 特征与 `k3-max` 原型）与 Pass 6 内存矩阵查询解耦，支持内存 LRU 与工作区 `.index_cache/` 原子持久化、manifest 校验、singleflight 并发去重及 `ephemeral_rtsp` 自动绕过；`Vision` 新增可选 `motion_gating` 开关（默认关闭）。
+  - 商场 12 路离线复验中，算法层热查耗时降至 8.1–8.3 ms（>1,050x），浏览器端到端查询由冷扫 10.32 s 降至热查 102.8 ms（100.43x）；纯 CPU 首次冷扫仍受解码与推理耗时限制，热查提速依赖入库预建索引或命中既有缓存。
+  - 特征提取与采样池改为流式批处理与有界样本池（A-01 防 OOM），9,600 框压测 `tracemalloc` 峰值内存 29.35 MB。
+- **后端解耦 `3.0` 与全量安全/并发加固（`3.1/server.py`）**：
+  - 解除 `server.py` 对 `3.0` 服务模块的直接依赖，内建静态资源与 HTTP Range 分段响应及损坏配置隔离备份（`*.corrupt-*.bak`）。
+  - 落地 A-02..A-18 安全与并发防护：0.019 ms 图片解压炸弹拦截、RTSP 仅放行本机回环与 RFC1918 私网无凭据地址并拦截公网/带凭据地址、本地 Host 与跨站请求防护、`POST /api/search` 新增可选 `entry_mode`（`photo`/`camera`/`video_crop`）与 `replace_active`（安全取消替换活跃任务）、任务超时/取消及孤儿临时文件清理。
+- **前端三件套瘦身与 Stitch V3 全量对齐（`3.1/static/{index.html,style.css,app.js}`）**：
+  - 在保持双入口四屏功能完整的前提下，前端代码由 7,712 行瘦身至 3,534 行（-54.18%），`app.js` 实现 0 `innerHTML` 安全 DOM 渲染；补齐 Stitch V3 四屏视觉与交互细节，通过 `1440×960` 真实浏览器端到端验收（0 P0 / 0 P1、0 报错）。
+- **测试与公开白名单（`3.1/tests/test_search.py`、`.gitignore`、`3.0/工具/sync_github.py`）**：
+  - 3.1 单元测试扩充至 45/45 全部通过；`.gitignore` 与 `sync_github.py` 同步放行 `3.1/index_store.py`，并显式排除 `**/.index_cache/**`、`**/ephemeral_rtsp/**` 与 `**/*.corrupt-*.bak`。
+
 ## 2026-12-23 · 共享纯算法核 `tracking_core` 公开抽取与 3.1 融合一期
 
 - **共享纯算法核公开（`4.0/app/tracking_core/`、`4.0/app/tests/test_tracking_core.py`）**：抽取 8 个零重依赖纯 NumPy 算法模块（`types`、`geometry`、`tracking`、`representation`、`recovery`、`feedback`、`spacetime`、`__init__`），作为 3.1 与本地 4.0 的单一算法真源；配套单测支持条件跳过私有对照项（本地 17/17 通过，公开克隆 CI 运行 10 项纯核测试 + 7 skipped 退出码 0）。
